@@ -97,6 +97,7 @@ export function start(lang, update) {
           const event = JSON.parse(data);
           if (event.fatal) return stop(event.fatal);
           if (browser) {
+            if (event.empty) browser.speak("");
             if (event.ready) browser.speak(event.greeting, event.language);
             if (event.working) browser.wait();
             update(event);
@@ -117,6 +118,13 @@ export function start(lang, update) {
               event.greeting || event.synthesize || event.assistant,
             );
             u.lang = (event.language || lang) + "-IN";
+            const voices = window.speechSynthesis.getVoices();
+            const voice =
+              voices.find((v) => v.lang.replace("_", "-") === u.lang) ||
+              voices.find((v) =>
+                v.lang.startsWith((event.language || lang) + "-"),
+              );
+            if (voice) u.voice = voice;
             update({ state: "speaking" });
             u.onend = u.onerror = () => {
               if (!closed) update({ state: stream ? "listening" : "typing" });

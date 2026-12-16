@@ -6,7 +6,9 @@ React, Vite, Tailwind, Lucide and react-i18next serve the local interface. Vite 
 
 The frontend reads /api/health at session start. Browser, Whisper and Sarvam use /api/assistant. Gemini uses /api/live. FastAPI checks the browser origin and accepts one session per WebSocket. Ending closes audio capture and clears the pending proposal.
 
-Browser mode uses Web Speech recognition in the selected locale and combines final fragments after a pause. It pauses recognition during synthesis. Browser and Whisper transcripts and typed commands go to app/commands.py. The parser resolves simple customer references, fields, measurements, dates and payments. It accepts a restricted vocabulary, uses exact names and aliases, and asks for a phone when multiple customers match. It requires one active order to edit by voice. Use the order page for ambiguous records.
+Browser mode uses Web Speech recognition in the selected locale and combines final fragments after a pause. It pauses recognition during synthesis. Browser, Whisper and Sarvam send partial transcripts to a session buffer. A terminal stop word or Finish releases the full turn. Standalone approval and cancellation are accepted when a proposal is pending.
+
+The browser and Whisper paths call app/understand.py, which sends the current turn and unfinished draft to the local Ollama chat endpoint with a Pydantic output schema. The model classifies questions and extracts fields. Python resolves customer and order references, validates the proposals, reads SQLite and formats factual replies. The model has no direct write tool. The limited app/commands.py parser is the fallback. Use manual selection when more than one active order could match.
 
 Whisper and Sarvam use mono PCM16 from a 16 kHz AudioWorklet. A lightweight energy detector keeps pre-roll and ends each utterance after 1.2 seconds of quiet or about 30 seconds of speech. Whisper runs on a worker thread and caches one model. Replies use browser speech synthesis. These providers take turns and do not support Gemini-style barge-in.
 

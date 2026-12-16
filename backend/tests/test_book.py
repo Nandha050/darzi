@@ -354,6 +354,32 @@ def test_finish_words_only_at_end():
     assert turn.accept("రేపు ఆర్డర్లు ఆపు") == "రేపు ఆర్డర్లు"
 
 
+def test_mixed_language_reads_and_payment(monkeypatch):
+    import asyncio
+    from app.understand import Tailor
+
+    save(sample(name="Ravi Kumar", aliases=["రవి"]))
+    monkeypatch.setenv("DARZI_MODEL", "test")
+
+    async def check():
+        tailor = Tailor("en", None)
+        for sentence, lang, expected in [
+            ("Show Ravi's measurements", "en", "38 in"),
+            ("Ravi ki entha balance undi?", "te", "1000.25"),
+            ("रवि का नाप बताओ", "hi", "छाती 38 इंच"),
+            ("Ravi ka kitna baaki hai?", "hi", "1000.25"),
+            ("How much do customers owe me?", "en", "1000.25"),
+        ]:
+            data, answer = await tailor.respond(sentence)
+            assert tailor.lang == lang and expected in answer
+            assert "preview" not in data
+        data, _ = await tailor.respond("Ravi gave me another 300 today")
+        assert data["preview"]["balance"] == "700.25"
+        assert api.get("/api/dashboard").json()["outstanding"] == "1000.25"
+
+    asyncio.run(check())
+
+
 def test_spoken_numbers_and_cancellation():
     from app.commands import Commands
 

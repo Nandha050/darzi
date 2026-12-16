@@ -15,7 +15,9 @@ Run `node smoke.mjs` from frontend with the isolated server running. Each run wr
 
 Run `node commands-test.mjs` with the seeded book and browser or Whisper mode. It injects recognition events, checks a preview, cancels and looks up Ravi. The tests use fictional data.
 
-With Whisper configured and Chrome installed, run `node whisper-test.mjs path-to-query.wav` using a spoken recording of ?Who has a delivery tomorrow?? followed by quiet. The script sends it through Chrome's synthetic microphone and compares the response against SQLite. Run `node whisper-test.mjs path-to-order.wav order` with the exact English example displayed in the app for a ?900 shirt and ?200 advance. This test cancels the preview. Do not use real customer recordings.
+With Whisper configured and Chrome installed, run `node whisper-test.mjs path-to-query.wav`. Leave four seconds of silence for the greeting. Say “Who needs their clothes tomorrow?”, pause for two seconds and say “Over.” The script sends the WAV through Chrome's test microphone and compares the response against SQLite.
+
+Run `node whisper-test.mjs path-to-order.wav order` with an English recording of a ₹900 shirt, chest 38 inches, ₹200 advance, customer name and delivery date. Speak the price first, pause and finish with “Stop.” The test cancels the preview. Use fictional details only. Allow silence at the end for processing.
 
 ## Live checklist
 

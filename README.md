@@ -20,8 +20,8 @@ Set `VOICE_PROVIDER` in the ignored `backend/.env` and start a fresh conversatio
 
 | Value | How it works | Requirements |
 | --- | --- | --- |
-| `browser` | Browser speech recognition and spoken replies with a local command parser | Default for new checkouts. No API key. Recognition may send audio to a browser vendor and can fail depending on browser, language and network. |
-| `whisper` | Local multilingual Whisper Base on CPU, the same parser and browser spoken replies | No API key. Install the optional model once using the commands below. |
+| `browser` | Browser speech recognition and spoken replies with local interpretation | Default for new checkouts. No API key. Recognition may send audio to a browser vendor and can fail depending on browser, language and network. |
+| `whisper` | Local multilingual Whisper Base on CPU, local interpretation and browser spoken replies | No API key. Install the optional model once using the commands below. |
 | `sarvam` | Saaras v4 recognition, Sarvam 105B Conversations with database tools, and Bulbul v3 speech | Set SARVAM_API_KEY from [Sarvam](https://dashboard.sarvam.ai/). Check credits first. Requests consume usage and may incur charges on a billed account. |
 | `gemini_live` | Original streaming Gemini Live adapter | Optional. Requires an eligible Google project and GEMINI_API_KEY. |
 
@@ -31,6 +31,8 @@ For local Whisper, run once from the repository root, then set `VOICE_PROVIDER=w
 backend/.venv/Scripts/python -m pip install -r backend/requirements-whisper.txt
 backend/.venv/Scripts/python backend/setup_whisper.py
 ```
+
+For freeform dictation with Whisper or browser recognition, install [Ollama](https://ollama.com/) and run `ollama pull qwen3:4b` once. Keep Ollama running on localhost port 11434. The download is about 2.5 GB. DARZI_MODEL defaults to qwen3:4b. Set it to off to use only the limited command parser. If Ollama is unavailable, Darzi falls back to that parser.
 
 Start FastAPI in terminal one. The optional seed command adds six fictional customers only to an empty book. Starting the server creates missing tables automatically. Always run from backend so the relative SQLite URL points to the same darzi.db.
 
@@ -48,13 +50,17 @@ npm.cmd run dev --prefix frontend
 
 Vite normally proxies to port 8000. For an alternate backend on the same computer, set DARZI_DEV_PORT in frontend/.env.local and start that backend before Vite. Vite checks its health on startup and otherwise uses 8000.
 
-Open [Darzi](http://localhost:5173) in Chrome or Edge. Use localhost exactly to match FRONTEND_ORIGIN. Choose English, తెలుగు or हिन्दी. Select **Start speaking**, allow microphone access and wait for listening. End the session before changing language or using manual controls. Use the command field in browser or Whisper mode if recognition is unavailable. Wait for the reply before speaking again. The keyless parser recognizes labelled fields, common dates and simple follow-ups. Use the example wording below and say units explicitly. Sarvam handles more open-ended phrasing. No provider switches automatically. You can also use **New order**, **Customers** and **Orders**. Select an order to edit, reuse measurements or post a payment. API schemas are at [local FastAPI docs](http://127.0.0.1:8000/docs).
+Open [Darzi](http://localhost:5173) in Chrome or Edge. Use localhost to match FRONTEND_ORIGIN. Select English, తెలుగు or हिन्दी as the initial language. The Whisper path uses this as a hint for short or uncertain speech. Allow microphone access and wait for the brief opening prompt.
+
+Speak in any order, pausing as needed. Finish each order or question by saying **stop**, **over**, **ఆపు** or **स्टॉप**, or tap **Finish**. A pause only updates the transcript. **End** exits and discards unconfirmed work. Typed input is submitted immediately. After a preview, say yes or no directly. Check the name, date, amount and units before approving. Correct misheard words using **Edit transcript**. If the assistant asks for missing information, give it and finish the new turn.
+
+The same microphone handles questions. Try “Who needs their clothes tomorrow? Over.” or “Ravi ka kitna baaki hai? Stop.” Mixed-language recognition, replies and names depend on the model and device voices. Use the manual editor for ambiguous orders. The original optional Gemini adapter still uses automatic turns.
 
 ## Demonstration under five minutes
 
-Use fictional records, obtain recording consent and keep the key and terminal out of view.
+Use fictional records, obtain recording consent and keep the key and terminal out of view. Say over after each question or order description.
 
-1. 0:00–1:15. Start voice. Say “New customer Nanda, Hyderabad. One shirt and one pant. In inches, shirt length 28, chest 38, shoulder 17, sleeve 24. Full sleeves and one pocket. Pant length 40 and waist 32. Total 1,500 rupees, 500 advance, delivery January fifth 2027.” Check the date, units and ₹1,000 due before saying yes.
+1. 0:00–1:15. Start voice. Say “New customer Nanda, Hyderabad. One shirt and one pant. In inches, shirt length 28, chest 38, shoulder 17, sleeve 24. Full sleeves and one pocket. Pant length 40 and waist 32. Total 1,500 rupees, 500 advance, delivery tomorrow. Over.” Check the date, units and ₹1,000 due before saying yes.
 2. 1:15–2:00. End, refresh and start another session. Ask “Show Nanda’s last order. When is his delivery? What is his waist?” Expect 32 inches.
 3. 2:00–3:00. Say “Change his shirt chest to 40 inches.” Inspect both values and confirm. Say “Nanda paid another 300 rupees.” Confirm once. Check ₹700 due and two transactions.
 4. 3:00–4:00. Switch to Telugu in a fresh session. Ask “నందా ఇంకా ఎంత ఇవ్వాలి?” and “రేపు ఎవరి బట్టలు ఇవ్వాలి?” Compare answers with the order book.

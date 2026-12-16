@@ -173,7 +173,7 @@ async def conversation(ws, lang):
                         await ws.send_json({"speechError": "localError", "done": True})
                         continue
                 if data.get("finish") and not recording.parts:
-                    await ws.send_json({"done": True})
+                    await ws.send_json({"done": True, "empty": True})
                     continue
                 if data.get("token") or data.get("cancel"):
                     recording.parts.clear()
