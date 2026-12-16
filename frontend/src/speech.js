@@ -123,11 +123,13 @@ export function browserSpeech(lang, update, send) {
 }
 
 // Buffer 40 ms PCM frames with pre-roll, then send one WAV-ready utterance.
-export function detector(send) {
+export function detector(send, stream, end) {
+  let sent = 0;
   let frames = [],
     voiced = 0,
     quiet = 0;
   function reset() {
+    sent = 0;
     frames = [];
     voiced = quiet = 0;
   }
@@ -142,17 +144,31 @@ export function detector(send) {
     } else quiet++;
     if (voiced < 3 && frames.length > 9) frames.shift();
     if (quiet > 8 && voiced < 3) voiced = 0;
+    if (stream && voiced >= 3 && frames.length - sent >= 3) {
+      stream(combine(sent));
+      sent = frames.length;
+    }
     // Prefer a short pause near Whisper's 30-second limit over splitting a word.
     const nearLimit = frames.length >= 500 && quiet >= 5;
-    if (voiced >= 3 && (quiet >= 21 || nearLimit || frames.length >= 740)) {
+    if (
+      voiced >= 3 &&
+      (quiet >= (stream ? 14 : 21) || nearLimit || frames.length >= 740)
+    ) {
       flush();
     }
   }
+  function combine(start) {
+    const audio = new Int16Array((frames.length - start) * frames[0].length);
+    for (let i = start; i < frames.length; i++)
+      audio.set(frames[i], (i - start) * frames[i].length);
+    return audio.buffer;
+  }
   function flush() {
     if (voiced >= 3) {
-      const audio = new Int16Array(frames.length * frames[0].length);
-      frames.forEach((f, i) => audio.set(f, i * f.length));
-      send(audio.buffer);
+      if (stream) {
+        if (sent < frames.length) stream(combine(sent));
+        end();
+      } else send(combine(0));
     }
     reset();
   }

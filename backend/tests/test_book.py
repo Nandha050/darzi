@@ -22,6 +22,7 @@ api = TestClient(app)
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
     monkeypatch.setenv("DARZI_MODEL", "off")
+    monkeypatch.setenv("GROQ_API_KEY", "")
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
 
@@ -769,3 +770,101 @@ def test_missing_and_ambiguous_spoken_names():
     save(sample(name="Vamshi", aliases=[]))
     data, answer = asyncio.run(agent.respond(phrase))
     assert "orders" not in data and not agent.current
+
+
+def test_groq_structured_intent():
+    import asyncio
+    import httpx
+    from app.alternative import groq_intent
+
+    def reply(request):
+        assert request.url.host == "api.groq.com"
+        assert request.headers["authorization"] == "Bearer fake"
+        body = json.loads(request.content)
+        assert body["response_format"]["type"] == "json_schema"
+        assert "వంశీ" in body["messages"][1]["content"]
+        content = json.dumps(
+            {
+                "action": "customer",
+                "language": "te",
+                "name": "వంశీ",
+                "question": "measurements",
+            }
+        )
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": content}}]}
+        )
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+            return await groq_intent(http, "fake", "వంశీ కొలతలు", "", "te")
+
+    assert asyncio.run(run()).name == "వంశీ"
+
+
+def test_streaming_partial_is_not_a_command(monkeypatch):
+    from contextlib import asynccontextmanager
+    import asyncio
+    from types import SimpleNamespace
+    import base64
+    from app import alternative
+
+    monkeypatch.setenv("VOICE_PROVIDER", "sarvam")
+    monkeypatch.setenv("SARVAM_API_KEY", "fake-stream")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    received = bytearray()
+    connections = []
+
+    @asynccontextmanager
+    async def connect(**kwargs):
+        assert kwargs["model"] == "saaras:v4" and kwargs["mode"] == "codemix"
+        assert kwargs["language_code"] == "auto"
+        connections.append(kwargs)
+        queue = asyncio.Queue()
+
+        async def start(msg):
+            assert msg.event == "speech_start"
+
+        async def feed(msg):
+            received.extend(base64.b64decode(msg.audio))
+            await queue.put(
+                SimpleNamespace(event="transcript.partial", text="Ravi over")
+            )
+
+        async def finish(msg):
+            await queue.put(
+                SimpleNamespace(event="transcript.final", text="Ravi", language="en-IN")
+            )
+
+        yield SimpleNamespace(
+            recv=queue.get,
+            send_realtime_speech_start=start,
+            send_realtime_audio_input=feed,
+            send_realtime_speech_end=finish,
+        )
+
+    monkeypatch.setattr(
+        alternative,
+        "AsyncSarvamAI",
+        lambda **kwargs: SimpleNamespace(
+            speech_to_text_realtime_streaming=SimpleNamespace(connect=connect)
+        ),
+    )
+    with api.websocket_connect(
+        "/api/assistant?stream=1", headers={"origin": "http://localhost:5173"}
+    ) as ws:
+        assert ws.receive_json()["ready"]
+        for i in range(2):
+            ws.send_bytes(b"abcd")
+            assert ws.receive_json() == {"interim": "Ravi over"}
+            ws.send_json({"segment": True})
+            assert ws.receive_json() == {"interim": ""}
+            assert ws.receive_json() == {"dictation": " ".join(["Ravi"] * (i + 1))}
+    assert received == b"abcdabcd" and len(connections) == 1
+
+
+def test_wrong_provider_key_never_reaches_sarvam(monkeypatch):
+    from app.alternative import sarvam_key
+
+    monkeypatch.setenv("SARVAM_API_KEY", "gsk_not-a-real-secret")
+    assert not sarvam_key()

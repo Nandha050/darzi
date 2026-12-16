@@ -22,8 +22,10 @@ Set `VOICE_PROVIDER` in the ignored `backend/.env` and start a fresh conversatio
 | --- | --- | --- |
 | `browser` | Browser speech recognition and spoken replies with local interpretation | Default for new checkouts. No API key. Recognition may send audio to a browser vendor and can fail depending on browser, language and network. |
 | `whisper` | Local multilingual Whisper large-v3-turbo on CPU, local interpretation and browser spoken replies | No API key. Install the optional model once using the commands below. |
-| `sarvam` | Saaras v4 recognition, Sarvam 105B Conversations with database tools, and Bulbul v3 speech | Set SARVAM_API_KEY from [Sarvam](https://dashboard.sarvam.ai/). Check credits first. Requests consume usage and may incur charges on a billed account. |
+| `sarvam` | Saaras v4 streaming recognition, optional Groq extraction and Bulbul v3 speech | Set SARVAM_API_KEY from [Sarvam](https://dashboard.sarvam.ai/). Check credits first. Requests consume usage and may incur charges on a billed account. |
 | `gemini_live` | Original streaming Gemini Live adapter | Optional. Requires an eligible Google project and GEMINI_API_KEY. |
+
+For streaming, set `VOICE_PROVIDER=sarvam` and save separate `SARVAM_API_KEY` and `GROQ_API_KEY` entries in backend/.env. Start a new microphone session after changing them. Saaras v4 receives mono 16 kHz PCM and returns interim text. Only final transcripts reach the order parser. If streaming fails, Darzi retries the same audio via Sarvam REST. If credentials are missing or rejected, installed local Whisper can take over. Groq is optional and independent of speech recognition. With a Groq key, free-form text and unfinished order context go to Groq for structured extraction, including when using local Whisper. Simple lookups stay local. On Groq failure the session falls back to Sarvam chat or local interpretation. To keep interpretation local, clear the Groq key and select Whisper.
 
 For local Whisper, run once from the repository root, then set `VOICE_PROVIDER=whisper`. Use the optional `--base` flag for a smaller, less accurate model. Turbo takes priority when both are installed. Restart the backend after installation. Model files are cached outside the repository under the user's local application data folder.
 

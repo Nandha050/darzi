@@ -7,7 +7,7 @@ export function start(lang, update, speech = "auto") {
     paused = false,
     local = false,
     waiting = false;
-  const vad = detector((audio) => {
+  let vad = detector((audio) => {
     socket.send(audio);
   });
   function send(data) {
@@ -112,6 +112,14 @@ export function start(lang, update, speech = "auto") {
       if (!health.voice) return stop("key");
       local = health.provider === "whisper";
       segmented = local || health.provider === "sarvam";
+      const streaming = health.provider === "sarvam";
+      if (streaming) {
+        vad = detector(
+          null,
+          (audio) => socket.send(audio),
+          () => socket.send(JSON.stringify({ segment: true })),
+        );
+      }
       if (segmented) update({ browser: true });
       if (health.provider === "browser") {
         browser = browserSpeech(lang, update, send);
@@ -138,7 +146,8 @@ export function start(lang, update, speech = "auto") {
           location.host +
           (browser || segmented ? "/api/assistant?lang=" : "/api/live?lang=") +
           lang +
-          (browser || segmented ? "&speech=" + speech : ""),
+          (browser || segmented ? "&speech=" + speech : "") +
+          (streaming ? "&stream=1" : ""),
       );
       socket.binaryType = "arraybuffer";
       socket.onclose = () => stop("connection");
@@ -244,6 +253,7 @@ export function start(lang, update, speech = "auto") {
     mute(value) {
       muted = value;
       browser?.mute(value);
+      if (value) vad.flush();
       vad.reset();
       stream?.getAudioTracks().forEach((t) => (t.enabled = !value));
     },

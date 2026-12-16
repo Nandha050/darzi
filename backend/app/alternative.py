@@ -14,16 +14,25 @@ from .commands import NO, YES, clean
 from .database import Conversation, Session, now, voice_setting
 from .dictation import END, START, Dictation, usable
 from .offline import MODEL, recognize
-from .understand import Intent, Tailor, extraction_prompt, language
+from .realtime import Realtime
+from .understand import Intent, Tailor, extraction_prompt, interpret, language
 
 greetings = {}
 _rejected_key = None
 
 
+def sarvam_key():
+    key = voice_setting("SARVAM_API_KEY") or ""
+    # Never present another provider's credential to the speech service.
+    return "" if key.startswith(("gsk_", "AIza", "sk-")) else key
+
+
 def provider():
     selected = voice_setting("VOICE_PROVIDER") or "browser"
-    if selected == "sarvam" and _rejected_key:
-        key = voice_setting("SARVAM_API_KEY") or ""
+    if selected == "sarvam" and (MODEL / "model.bin").is_file():
+        key = sarvam_key()
+        if not key:
+            return "whisper"
         if hashlib.sha256(key.encode()).digest() == _rejected_key:
             return "whisper"
     return selected
@@ -97,11 +106,46 @@ class Sarvam:
         return Intent.model_validate_json(result.choices[0].message.content)
 
 
+async def groq_intent(http, key, text, context, lang):
+    response = await http.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": "Bearer " + key},
+        timeout=8,
+        json={
+            "model": voice_setting("GROQ_MODEL") or "openai/gpt-oss-20b",
+            "reasoning_effort": "low",
+            "temperature": 0,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "tailor_intent",
+                    "strict": False,
+                    "schema": Intent.model_json_schema(),
+                },
+            },
+            "messages": [
+                {"role": "system", "content": extraction_prompt(lang)},
+                {
+                    "role": "user",
+                    "content": json.dumps(
+                        {"unfinished_order": context, "utterance": text},
+                        ensure_ascii=False,
+                    ),
+                },
+            ],
+        },
+    )
+    response.raise_for_status()
+    return Intent.model_validate_json(
+        response.json()["choices"][0]["message"]["content"]
+    )
+
+
 async def conversation(ws, lang, speech="auto"):
     await ws.accept()
     mode = provider()
     cloud = mode == "sarvam"
-    key = voice_setting("SARVAM_API_KEY")
+    key = sarvam_key()
     available = (MODEL / "model.bin").is_file()
     if cloud and not key and available:
         mode = "whisper"
@@ -120,6 +164,9 @@ async def conversation(ws, lang, speech="auto"):
     local = Tailor(lang, sid)
     local.locked_language = locked
     recording = Dictation()
+    stream = None
+    pcm = bytearray()
+    framed = ws.query_params.get("stream") == "1"
     try:
         async with httpx.AsyncClient(timeout=35) as http:
             remote = (
@@ -131,7 +178,30 @@ async def conversation(ws, lang, speech="auto"):
                 if mode == "sarvam"
                 else None
             )
+            if remote and framed:
+                stream = Realtime(remote, ws)
             agent = local
+            groq_key = voice_setting("GROQ_API_KEY") or ""
+            if not groq_key.startswith("gsk_"):
+                groq_key = None
+
+            async def extract(text, context, language):
+                nonlocal groq_key
+                if groq_key:
+                    try:
+                        return await groq_intent(
+                            http, groq_key, text, context, language
+                        )
+                    except (
+                        httpx.HTTPError,
+                        ValueError,
+                        KeyError,
+                        IndexError,
+                        TypeError,
+                    ):
+                        groq_key = None
+                other = remote.extract if remote else interpret
+                return await other(text, context, language)
 
             async def fallback(exc):
                 nonlocal remote, mode
@@ -147,12 +217,12 @@ async def conversation(ws, lang, speech="auto"):
                     _rejected_key = hashlib.sha256(key.encode()).digest()
                 remote = None
                 mode = "whisper"
-                local.extractor = None
+                local.extractor = extract if groq_key else None
                 await ws.send_json({"fallback": True})
                 return True
 
-            if remote:
-                local.extractor = remote.extract
+            if remote or groq_key:
+                local.extractor = extract
             greeting = START[lang]
             if remote and lang != "en":
                 with suppress(Exception):
@@ -174,9 +244,37 @@ async def conversation(ws, lang, speech="auto"):
                     paused = False
                     continue
                 if paused and (
-                    msg.get("bytes") or "fragment" in data or data.get("finish")
+                    data.get("segment")
+                    or msg.get("bytes")
+                    or "fragment" in data
+                    or data.get("finish")
                 ):
                     continue
+                if framed and msg.get("bytes"):
+                    chunk = msg["bytes"]
+                    if len(pcm) + len(chunk) > 960000:
+                        raise ValueError("Audio frame limit exceeded")
+                    pcm.extend(chunk)
+                    if stream and not stream.disabled:
+                        try:
+                            await asyncio.wait_for(stream.feed(chunk), 3)
+                        except Exception:
+                            await stream.close()
+                    continue
+                if framed and data.get("segment"):
+                    if not pcm:
+                        continue
+                    msg["bytes"] = bytes(pcm)
+                    pcm.clear()
+                    if stream and not stream.disabled:
+                        try:
+                            data["fragment"] = await asyncio.wait_for(
+                                stream.finish(), 4
+                            )
+                            msg.pop("bytes")
+                        except Exception:
+                            await stream.close()
+                    await ws.send_json({"interim": ""})
                 if data.get("replace"):
                     agent.current = None
                     local.unfinished = ""
@@ -323,6 +421,8 @@ async def conversation(ws, lang, speech="auto"):
         with suppress(Exception):
             await ws.send_json({"fatal": code})
     finally:
+        if stream:
+            await stream.close()
         with Session.begin() as db:
             db.get(Conversation, sid).ended = now()
         with suppress(Exception):
