@@ -57,6 +57,7 @@ function App() {
   const [detail, show] = useState(null),
     [browser, setBrowser] = useState(false),
     [interim, setInterim] = useState(""),
+    [dictation, setDictation] = useState(""),
     [speechError, setSpeechError] = useState(""),
     [form, edit] = useState(null),
     [draft, preview] = useState(null),
@@ -120,6 +121,7 @@ function App() {
     display(null);
   }
   function receive(e) {
+    if (e.dictation !== undefined) setDictation(e.dictation);
     if (e.browser) setBrowser(true);
     if (e.interim !== undefined) setInterim(e.interim);
     if (e.speechError) setSpeechError(e.speechError);
@@ -163,6 +165,7 @@ function App() {
     }
   }
   function begin() {
+    setDictation("");
     setBrowser(false);
     setSpeechError("");
     setInterim("");
@@ -463,13 +466,27 @@ function App() {
             </div>
             <div className="voice">
               <button
-                aria-label={t(active ? "End" : "Start speaking")}
-                onClick={active ? () => live.current.stop() : begin}
+                aria-label={t(
+                  active ? (browser ? "Finish" : "End") : "Start speaking",
+                )}
+                disabled={
+                  active && browser && ["working", "connecting"].includes(state)
+                }
+                onClick={
+                  active
+                    ? () =>
+                        browser
+                          ? live.current.send({ finish: true })
+                          : live.current.stop()
+                    : begin
+                }
                 className={"mic " + (active ? "on" : "")}
               >
                 {muted ? <MicOff /> : <Mic />}
               </button>
-              <b>{t(active ? "End" : "Start speaking")}</b>
+              <b>
+                {t(active ? (browser ? "Finish" : "End") : "Start speaking")}
+              </b>
             </div>
             <img src="/machine.svg" alt="" />
           </section>
@@ -479,6 +496,12 @@ function App() {
             {browser && (
               <>
                 {speechError && <p className="notice">{t(speechError)}</p>}
+                <b>{t("listeningHint")}</b>
+                {(dictation || interim) && (
+                  <div className="box">
+                    {dictation} {interim}
+                  </div>
+                )}
                 <form
                   className="flex gap-2"
                   onSubmit={(e) => {
@@ -503,8 +526,6 @@ function App() {
                     {t("Send")}
                   </button>
                 </form>
-                <small>{t("commandExample")}</small>
-                {interim && <p>{interim}</p>}
               </>
             )}
             {lines.map((l, i) => (

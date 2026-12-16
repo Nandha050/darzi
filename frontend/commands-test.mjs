@@ -43,6 +43,17 @@ try {
   await speak(
     "New order for Demo Tester, one shirt, chest 38 inches, total 900, advance 200, delivery tomorrow",
   );
+  await p
+    .getByText(/New order for Demo Tester/)
+    .first()
+    .waitFor();
+  await p.waitForTimeout(1500);
+  assert.equal(await p.evaluate(() => window.reply), "Start talking.");
+  assert.equal(
+    await p.getByRole("button", { name: "Confirm", exact: true }).count(),
+    0,
+  );
+  await speak("over");
   await p.getByRole("button", { name: "Confirm", exact: true }).waitFor();
   assert.match(await p.evaluate(() => window.reply), /700/);
   await speak("cancel");

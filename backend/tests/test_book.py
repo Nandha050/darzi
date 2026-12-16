@@ -282,7 +282,7 @@ def test_whisper_socket(monkeypatch):
 
     def recognize(audio, lang):
         assert audio.startswith(b"RIFF") and lang == "en"
-        return "Who has a delivery tomorrow?"
+        return "Who has a delivery tomorrow? Over."
 
     monkeypatch.setattr("app.alternative.recognize", recognize)
     save(sample(delivery=today() + timedelta(days=1)))

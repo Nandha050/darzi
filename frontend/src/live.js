@@ -5,12 +5,18 @@ export function start(lang, update) {
     local = false,
     waiting = false;
   const vad = detector((audio) => {
-    waiting = true;
-    update({ state: "working" });
     socket.send(audio);
   });
   function send(data) {
     if (closed || socket?.readyState !== 1) return;
+    if (data.fragment) {
+      socket.send(JSON.stringify(data));
+      return;
+    }
+    if (data.finish) {
+      browser?.flush();
+      vad.flush();
+    }
     browser?.wait();
     waiting = true;
     update({ state: "working" });
@@ -91,19 +97,26 @@ export function start(lang, update) {
           const event = JSON.parse(data);
           if (event.fatal) return stop(event.fatal);
           if (browser) {
-            if (event.ready) browser.listen();
+            if (event.ready) browser.speak(event.greeting, event.language);
+            if (event.working) browser.wait();
             update(event);
-            if (event.assistant) browser.speak(event.assistant);
+            if (event.assistant) browser.speak(event.assistant, event.language);
             return;
           }
+          if (event.working) {
+            waiting = true;
+            vad.reset();
+          }
           if (
-            (event.synthesize || (local && event.assistant)) &&
+            (event.greeting ||
+              event.synthesize ||
+              (local && event.assistant)) &&
             window.speechSynthesis
           ) {
             const u = new SpeechSynthesisUtterance(
-              event.synthesize || event.assistant,
+              event.greeting || event.synthesize || event.assistant,
             );
-            u.lang = lang + "-IN";
+            u.lang = (event.language || lang) + "-IN";
             update({ state: "speaking" });
             u.onend = u.onerror = () => {
               if (!closed) update({ state: stream ? "listening" : "typing" });
@@ -128,7 +141,8 @@ export function start(lang, update) {
                   vad.push(e.data);
               }
             };
-            update({ state: "listening" });
+            if (!event.greeting || !window.speechSynthesis)
+              update({ state: "listening" });
           }
           if (event.interrupt) {
             clear();

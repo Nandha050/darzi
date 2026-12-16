@@ -38,8 +38,7 @@ export function browserSpeech(lang, update, send) {
       failures = 0;
       update({ interim: pending + " " + interim });
       clearTimeout(silence);
-      if (pending.trim() && !interim)
-        silence = setTimeout(() => send({ text: pending.trim() }), 1150);
+      if (pending.trim() && !interim) silence = setTimeout(() => flush(), 800);
     };
     r.onerror = (e) => {
       if (closed || busy || muted || r !== mic) return;
@@ -65,6 +64,11 @@ export function browserSpeech(lang, update, send) {
       unavailable("voiceUnavailable");
     }
   }
+  function flush() {
+    if (pending.trim()) send({ fragment: pending.trim() });
+    pending = "";
+    update({ interim: "" });
+  }
   function pause() {
     clearTimeout(timer);
     clearTimeout(silence);
@@ -80,13 +84,15 @@ export function browserSpeech(lang, update, send) {
     busy = false;
     timer = setTimeout(listen, 250);
   }
-  function speak(text) {
+  function speak(text, language = lang) {
+    busy = true;
+    pause();
     if (!synth || !text) return resume();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = locale;
+    utterance.lang = language + "-IN";
     const voice = synth
       .getVoices()
-      .find((v) => v.lang.replace("_", "-").startsWith(lang));
+      .find((v) => v.lang.replace("_", "-").startsWith(language));
     if (voice) utterance.voice = voice;
     update({ state: "speaking" });
     utterance.onend = utterance.onerror = resume;
@@ -95,6 +101,7 @@ export function browserSpeech(lang, update, send) {
   }
   return {
     listen,
+    flush,
     speak,
     wait() {
       busy = true;
@@ -136,11 +143,16 @@ export function detector(send) {
     if (voiced < 3 && frames.length > 9) frames.shift();
     if (quiet > 8 && voiced < 3) voiced = 0;
     if (voiced >= 3 && (quiet >= 30 || frames.length >= 740)) {
-      const audio = new Int16Array(frames.length * pcm.length);
-      frames.forEach((f, i) => audio.set(f, i * pcm.length));
-      reset();
-      send(audio.buffer);
+      flush();
     }
   }
-  return { push, reset };
+  function flush() {
+    if (voiced >= 3) {
+      const audio = new Int16Array(frames.length * frames[0].length);
+      frames.forEach((f, i) => audio.set(f, i * f.length));
+      send(audio.buffer);
+    }
+    reset();
+  }
+  return { push, reset, flush };
 }

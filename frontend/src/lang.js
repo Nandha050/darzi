@@ -1,6 +1,8 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 const rows = `Home|హోమ్|होम
+Finish|పూర్తి|पूरा करें
+listeningHint|మీకు నచ్చిన క్రమంలో చెప్పండి లేదా ప్రశ్న అడగండి. చివర్లో “ఆపు” లేదా “ఓవర్” అనండి.|किसी भी क्रम में बताएँ या सवाल पूछें। अंत में “स्टॉप” या “ओवर” कहें।
 typing|టైప్ చేయండి|लिखें
 Type a command|ఆదేశం టైప్ చేయండి|निर्देश लिखें
 Send|పంపు|भेजें
@@ -95,6 +97,8 @@ const resources = Object.fromEntries(
   ]),
 );
 Object.assign(resources.en.translation, {
+  listeningHint:
+    "Tell me the details in any order or ask a question. Say “stop” or “over” when you’re done.",
   typing: "Type a command",
   localError:
     "Local recognition failed. Type below or check the Whisper installation.",
