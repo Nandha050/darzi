@@ -14,6 +14,7 @@ typing|టైప్ చేయండి|लिखें
 Type a command|ఆదేశం టైప్ చేయండి|निर्देश लिखें
 Send|పంపు|भेजें
 voiceUnavailable|వాయిస్ అందుబాటులో లేదు. టైప్ చేయండి లేదా Chrome వాడండి.|आवाज़ उपलब्ध नहीं है। लिखें या Chrome इस्तेमाल करें।
+localFallback|సర్వం అందుబాటులో లేదు. ఈ పరికరంలోనే వింటున్నాను.|सर्वम उपलब्ध नहीं है। अब इसी डिवाइस पर सुन रहा हूँ।
 sarvamKey|backend/.env లో SARVAM_API_KEY తనిఖీ చేయండి.|backend/.env में SARVAM_API_KEY जाँचें।
 sarvamError|Sarvam కనెక్షన్ విఫలమైంది.|Sarvam कनेक्शन विफल हुआ।
 commandExample|కొత్త కస్టమర్ రాము, ఒక షర్టు, ఛాతీ 38 అంగుళాలు, మొత్తం 900, రేపు|नया ग्राहक राम, एक शर्ट, छाती 38 इंच, कुल 900, कल
@@ -117,6 +118,7 @@ Object.assign(resources.en.translation, {
     "Try “New order for Nanda, one shirt, chest 38 inches, total 900, advance 200, delivery tomorrow”",
   voiceUnavailable:
     "Speech recognition is unavailable. Type below or try Chrome with microphone access.",
+  localFallback: "Sarvam is unavailable. Listening with local Whisper.",
   sarvamKey:
     "Check SARVAM_API_KEY in backend/.env or choose VOICE_PROVIDER=browser.",
   sarvamError:

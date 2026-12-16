@@ -462,8 +462,21 @@ def test_spoken_numbers_and_cancellation():
     assert api.get("/api/dashboard").json()["count"] == 0
 
 
-def test_whisper_socket(monkeypatch):
-    monkeypatch.setenv("VOICE_PROVIDER", "whisper")
+@pytest.mark.parametrize("status", [None, 401, 402, 403, 429])
+def test_whisper_socket(monkeypatch, status):
+    monkeypatch.setenv("VOICE_PROVIDER", "sarvam" if status else "whisper")
+    if status:
+        monkeypatch.setenv("SARVAM_API_KEY", "test-only")
+        tmp_path = Path(temp.name)
+        monkeypatch.setattr("app.alternative.MODEL", tmp_path)
+        (tmp_path / "model.bin").touch()
+
+        async def rejected(self, pcm):
+            error = RuntimeError("rejected")
+            error.status_code = status
+            raise error
+
+        monkeypatch.setattr("app.alternative.Sarvam.transcribe", rejected)
 
     def recognize(audio, lang, detect=True):
         assert audio.startswith(b"RIFF") and lang == "en"
@@ -476,6 +489,8 @@ def test_whisper_socket(monkeypatch):
     ) as ws:
         assert ws.receive_json()["ready"]
         ws.send_bytes(bytes(16000))
+        if status:
+            assert ws.receive_json()["fallback"]
         response = {}
         while not response.get("done"):
             response.update(ws.receive_json())

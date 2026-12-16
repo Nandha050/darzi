@@ -12,7 +12,7 @@ from sarvamai import AsyncSarvamAI
 from .commands import NO, YES, clean
 from .database import Conversation, Session, now, voice_setting
 from .dictation import END, START, Dictation, usable, romanize
-from .offline import recognize
+from .offline import MODEL, recognize
 from .understand import Intent, Tailor, extraction_prompt, language
 
 greetings = {}
@@ -95,7 +95,11 @@ async def conversation(ws, lang, speech="auto"):
     mode = provider()
     cloud = mode == "sarvam"
     key = voice_setting("SARVAM_API_KEY")
-    if cloud and not key:
+    available = (MODEL / "model.bin").is_file()
+    if cloud and not key and available:
+        mode = "whisper"
+        await ws.send_json({"fallback": True})
+    elif cloud and not key:
         await ws.send_json({"fatal": "sarvamKey"})
         await ws.close()
         return
@@ -117,10 +121,22 @@ async def conversation(ws, lang, speech="auto"):
                     lang,
                     speech,
                 )
-                if cloud
+                if mode == "sarvam"
                 else None
             )
             agent = local
+            async def fallback(exc):
+                nonlocal remote, mode
+                if not available or getattr(exc, "status_code", None) not in (
+                    401, 402, 403, 429
+                ):
+                    return False
+                remote = None
+                mode = "whisper"
+                local.extractor = None
+                await ws.send_json({"fallback": True})
+                return True
+
             if remote:
                 local.extractor = remote.extract
             greeting = START[lang]
@@ -156,11 +172,14 @@ async def conversation(ws, lang, speech="auto"):
                     try:
                         text = await remote.transcribe(msg["bytes"][:960000])
                     except Exception as exc:
-                        if getattr(exc, "status_code", None) in (401, 402, 403, 429):
+                        if await fallback(exc):
+                            pass  # Replay this same PCM frame below.
+                        elif getattr(exc, "status_code", None) in (401, 402, 403, 429):
                             raise
-                        await ws.send_json({"speechError": "unclear"})
-                        continue
-                elif msg.get("bytes") and mode == "whisper":
+                        else:
+                            await ws.send_json({"speechError": "unclear"})
+                            continue
+                if msg.get("bytes") and mode == "whisper":
                     try:
                         text = await asyncio.to_thread(
                             recognize,
@@ -232,7 +251,12 @@ async def conversation(ws, lang, speech="auto"):
                     elif not text:
                         answer = local.tr("Please repeat", "మళ్లీ చెప్పండి", "फिर से कहें")
                     else:
-                        result, answer = await local.respond(text)
+                        try:
+                            result, answer = await local.respond(text)
+                        except Exception as exc:
+                            if not remote or not await fallback(exc):
+                                raise
+                            result, answer = await local.respond(text)
                 except (ValueError, KeyError, TypeError) as exc:
                     agent.current = None
                     answer = local.tr(

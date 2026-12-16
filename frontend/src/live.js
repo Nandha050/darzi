@@ -147,6 +147,7 @@ export function start(lang, update, speech = "auto") {
         if (closed) return;
         if (typeof data === "string") {
           const event = JSON.parse(data);
+          if (event.fallback) local = true;
           if (event.fatal) return stop(event.fatal);
           if (event.paused) release();
           if (browser) {

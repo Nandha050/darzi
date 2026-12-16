@@ -128,6 +128,7 @@ function App() {
       setPaused(e.paused);
       mute(false);
     }
+    if (e.fallback) setSpeechError("localFallback");
     if (e.dictation) setSpeechError("");
     if (e.dictation !== undefined) setDictation(e.dictation);
     if (e.browser) setBrowser(true);
