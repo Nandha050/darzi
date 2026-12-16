@@ -10,7 +10,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from .book import Change, Session, lookup, norm, report, today
-from .commands import FIELDS, KINDS, Commands, clean, delivery
+from .commands import FIELDS, KINDS, Commands, clean, delivery, telugu_numbers
 from .database import voice_setting
 from .dictation import romanize
 
@@ -127,7 +127,10 @@ def direct_question(text, lang, cid):
                 ),
                 ("phone", "phone|mobile|ఫోన్|నంబర్|मोबाइल|फ़ोन"),
                 ("address", "address|చిరునామా|पता"),
-                ("measurements", "mea?su?re?ments?|mesurments?|measure ments?|sizes?\\b|మెజ[రర్]|మెష[రర్]|కొలత|kolatal|నాపు|नाप|मेज़?र|naap"),
+                (
+                    "measurements",
+                    "mea?su?re?ments?|mesurments?|measure ments?|sizes?\\b|మెజ[రర్]|మెష[రర్]|కొలత|kolatal|నాపు|नाप|मेज़?र|naap",
+                ),
                 (
                     "delivery",
                     "delivery|deliveries|ready|due|eppudu|kab|ఎప్పుడు|డెలివరీ|कब|डिलीवरी",
@@ -176,11 +179,20 @@ def direct_question(text, lang, cid):
     if not names and question == "measurements":
         spoken = name_key(s)
         names = {
-            v for c in people
+            v
+            for c in people
             for v in [c["name"], c["name"].split()[0], *c["aliases"]]
-            if v and re.search(r"(?<![a-z])" + re.escape(name_key(v)) + r"(?![a-z])", spoken)
+            if v
+            and re.search(r"(?<![a-z])" + re.escape(name_key(v)) + r"(?![a-z])", spoken)
         }
-        if not names and re.search(r"ivvu|ivvandi|cheppu|ఇవ్వు|చెప్పు|बताओ|batao|dikhao|show", s):
+        if (
+            not names
+            and not re.search(r"\b(his|her|their|he|she|it)\b|అతని|ఆమె|उसका|उसकी", s)
+            and re.search(
+                r"ivvu|ivvandi|cheppu|ఇవ్వు|చెప్పు|बताओ|batao|dikhao|show|mea?su?re?ments?|mesurments?|కొలత|మెజ|नाप",
+                s,
+            )
+        ):
             return Intent(language=lang, action="clarify")
     if names:
         longest = max(names, key=len)
@@ -319,7 +331,8 @@ class Tailor(Commands):
         self.lang = self.locked_language or language(text, self.lang)
         query = direct_question(text, self.lang, self.cid)
         if query and (
-            query.question == "measurements" or query.action == "clarify"
+            query.question == "measurements"
+            or query.action == "clarify"
             or not self.unfinished
             or "?" in text
             or re.match("who|show|what|how|when", text, re.I)
@@ -343,7 +356,9 @@ class Tailor(Commands):
         ):
             return self.handle(s[: payment.start()] + "paid " + payment[1])
         try:
-            task = await (self.extractor or interpret)(text, self.unfinished, self.lang)
+            task = await (self.extractor or interpret)(
+                telugu_numbers(text), telugu_numbers(self.unfinished), self.lang
+            )
         except (httpx.HTTPError, ValueError, KeyError):
             if not self.extractor:
                 return self.handle(text)
@@ -352,6 +367,10 @@ class Tailor(Commands):
                 "వివరాలు సరిగా అర్థం కాలేదు. విన్న మాటలను సరిచేయండి.",
                 "बात साफ़ समझ नहीं आई। आप लिखे हुए शब्द सुधार सकते हैं।",
             )
+        if task.action == "create":
+            named = re.match(r"^([ఀ-౿]+?)కి\s+(?:ఒక|షర్ట్|ప్యాంట్)", text)
+            if named:
+                task.name = named[1]
         if task.action == "create" and not task.name:
             prior = (self.draft or {}).get("name")
             if self.unfinished and prior:
@@ -364,9 +383,7 @@ class Tailor(Commands):
                 )
                 if named:
                     task.name = named[1]
-        self.lang = self.locked_language or language(
-            text, self.lang
-        )
+        self.lang = self.locked_language or language(text, self.lang)
         if (
             not self.unfinished
             and not task.garments
@@ -546,11 +563,24 @@ class Tailor(Commands):
             )
         if not t.delivery:
             t.delivery = delivery(s) or ""
+        if len(t.garments) == 1 and not re.search(
+            r"correct|instead|change|actually|మార్చు|बदलो", s
+        ):
+            for size in t.garments[0].sizes:
+                label = FIELDS.get(norm(size.field))
+                if label:
+                    value = stated(label)
+                    if value and 0 < float(value) <= 1000:
+                        size.value = float(value)
         # Prefer words actually present in the dictation over translated labels.
         for garment in t.garments:
             pattern = KINDS.get(garment.kind)
-            if pattern and (not garment.original or garment.original not in self.unfinished):
-                found = re.search(r"(?<![a-z])(?:" + pattern + r")(?![a-z])", self.unfinished, re.I)
+            if pattern and (
+                not garment.original or garment.original not in self.unfinished
+            ):
+                found = re.search(
+                    r"(?<![a-z])(?:" + pattern + r")(?![a-z])", self.unfinished, re.I
+                )
                 garment.original = found[0] if found else ""
         for key in ("name", "address"):
             value = getattr(t, key)
@@ -558,7 +588,7 @@ class Tailor(Commands):
                 words = self.unfinished.split()
                 width = len(value.split())
                 for i in range(len(words) - width + 1):
-                    phrase = " ".join(words[i:i+width]).strip(" ,.:;!?।")
+                    phrase = " ".join(words[i : i + width]).strip(" ,.:;!?।")
                     if name_key(phrase) == name_key(value):
                         setattr(t, key, phrase)
                         break
@@ -568,7 +598,7 @@ class Tailor(Commands):
             name=t.name,
             phone=t.phone,
             address=t.address,
-            delivery=parse_date(t.delivery),
+            delivery=parse_date(t.delivery) or delivery(s),
             total=t.total,
             amount=t.amount or "0",
             garments=items,

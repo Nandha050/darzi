@@ -142,7 +142,9 @@ export function detector(send) {
     } else quiet++;
     if (voiced < 3 && frames.length > 9) frames.shift();
     if (quiet > 8 && voiced < 3) voiced = 0;
-    if (voiced >= 3 && (quiet >= 21 || frames.length >= 740)) {
+    // Prefer a short pause near Whisper's 30-second limit over splitting a word.
+    const nearLimit = frames.length >= 500 && quiet >= 5;
+    if (voiced >= 3 && (quiet >= 21 || nearLimit || frames.length >= 740)) {
       flush();
     }
   }

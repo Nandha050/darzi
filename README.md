@@ -21,16 +21,18 @@ Set `VOICE_PROVIDER` in the ignored `backend/.env` and start a fresh conversatio
 | Value | How it works | Requirements |
 | --- | --- | --- |
 | `browser` | Browser speech recognition and spoken replies with local interpretation | Default for new checkouts. No API key. Recognition may send audio to a browser vendor and can fail depending on browser, language and network. |
-| `whisper` | Local multilingual Whisper Base on CPU, local interpretation and browser spoken replies | No API key. Install the optional model once using the commands below. |
+| `whisper` | Local multilingual Whisper large-v3-turbo on CPU, local interpretation and browser spoken replies | No API key. Install the optional model once using the commands below. |
 | `sarvam` | Saaras v4 recognition, Sarvam 105B Conversations with database tools, and Bulbul v3 speech | Set SARVAM_API_KEY from [Sarvam](https://dashboard.sarvam.ai/). Check credits first. Requests consume usage and may incur charges on a billed account. |
 | `gemini_live` | Original streaming Gemini Live adapter | Optional. Requires an eligible Google project and GEMINI_API_KEY. |
 
-For local Whisper, run once from the repository root, then set `VOICE_PROVIDER=whisper`. Model files are cached outside the repository under the user's local application data folder.
+For local Whisper, run once from the repository root, then set `VOICE_PROVIDER=whisper`. Use the optional `--base` flag for a smaller, less accurate model. Turbo takes priority when both are installed. Restart the backend after installation. Model files are cached outside the repository under the user's local application data folder.
 
 ```powershell
 backend/.venv/Scripts/python -m pip install -r backend/requirements-whisper.txt
 backend/.venv/Scripts/python backend/setup_whisper.py
 ```
+
+On machines with a compatible NVIDIA GPU, set `WHISPER_DEVICE=cuda` and optionally `WHISPER_CUDA_PATH` to the CUDA runtime directory in backend/.env. CPU is the default and is retried on CUDA runtime errors. Local English recognition uses recent customer first names as spelling hints. For ambiguous Indic audio with an English interface, auto mode favors Telugu. Choose a speech language to override this.
 
 For freeform dictation with Whisper or browser recognition, install [Ollama](https://ollama.com/) and run `ollama pull qwen3:4b` once. Keep Ollama running on localhost port 11434. The download is about 2.5 GB. DARZI_MODEL defaults to qwen3:4b. Set it to off to use only the limited command parser. If Ollama is unavailable, Darzi falls back to that parser.
 
@@ -52,7 +54,7 @@ Vite normally proxies to port 8000. For an alternate backend on the same compute
 
 Open [Darzi](http://localhost:5173) in Chrome or Edge. Use localhost to match FRONTEND_ORIGIN. Select English, తెలుగు or हिन्दी as the initial language. The Whisper path uses this as a hint for short or uncertain speech. Allow microphone access and wait for the brief opening prompt.
 
-Use the **Speech** selector independently of the interface language. For Telugu mixed with English, select **Tenglish**. This locks recognition to Telugu, shows the transcript in Latin letters and replies in Telugu. Hinglish works similarly for Hindi. Auto detect uses the provider’s language detection. For short phrases or regional accents, explicitly select a language. The browser remembers your choice.
+Use the **Speech** selector independently of the interface language. For Telugu mixed with English, select **Tenglish**. This locks recognition to Telugu, keeps recognized Telugu and English in their original scripts and replies in Telugu. Hinglish works similarly for Hindi. Auto detect uses the provider’s language detection. For short phrases or regional accents, explicitly select a language. The browser remembers your choice. Confirmed voice orders keep the recognized text under **Original transcript** alongside structured fields. Review names, amounts and measurements before confirming. Existing orders without transcripts are unchanged.
 
 Speak in any order, pausing as needed. Finish each order or question by saying **stop**, **over**, **ఆపు** or **स्टॉप**, or tap **Finish**. A pause only updates the transcript. Stop, Over and Finish release the microphone. Tap **Speak again** to continue with the same customer or draft. **End** exits and discards unconfirmed work. Typed input is submitted immediately. After a preview, use Confirm or Cancel, or tap Speak again and say yes or no. Check the name, date, amount and units before approving. Correct misheard words using **Edit transcript**. If the assistant asks for missing information, give it and finish the new turn.
 

@@ -14,7 +14,7 @@ KINDS = {
     "salwar": "salwar|సల్వార్|सलवार",
 }
 FIELDS = {
-    "chest": "chest|ఛాతీ|छाती",
+    "chest": "chest|ఛాతీ|చాతి|ఛాతి|చెస్ట్|छाती",
     "length": "length|పొడవు|लंबाई",
     "waist": "waist|నడుము|कमर",
     "shoulder": "shoulders?|భుజం|कंधा",
@@ -74,8 +74,38 @@ def spoken_number(match):
     return str(total + n)
 
 
+TE_ONES = "సున్నా ఒకటి రెండు మూడు నాలుగు ఐదు ఆరు ఏడు ఎనిమిది తొమ్మిది పది పదకొండు పన్నెండు పదమూడు పద్నాలుగు పదిహేను పదహారు పదిహేడు పద్దెనిమిది పంతొమ్మిది".split()
+TE_NUMBERS = {word: n for n, word in enumerate(TE_ONES)}
+TE_NUMBERS.update(
+    {
+        word: n * 10
+        for n, word in enumerate("ఇరవై ముప్పై నలభై యాభై అరవై డెబ్బై ఎనభై తొంభై".split(), 2)
+    }
+)
+TE_NUMBERS.update({"ముప్పయ": 30, "ఎనమిది": 8})
+TE_DIGIT = "|".join(TE_NUMBERS)
+TE_AMOUNT = re.compile(
+    rf"(?<![ఀ-౿])(?:(?P<hundreds>{TE_DIGIT})\s+వంద(?:లు|ల|వు|వ)?|"
+    rf"(?P<tens>{TE_DIGIT})(?:\s+(?P<ones>{'|'.join(TE_ONES[1:10])}))?)(?![ఀ-౿])"
+)
+
+
+def telugu_numbers(text):
+    def number(m):
+        if m["hundreds"]:
+            return str(100 * TE_NUMBERS[m["hundreds"]])
+        tens = TE_NUMBERS[m["tens"]]
+        if not m["ones"]:
+            return str(tens)
+        if tens < 20 or tens % 10:
+            return m[0]
+        return str(tens + TE_NUMBERS[m["ones"]])
+
+    return TE_AMOUNT.sub(number, text)
+
+
 def clean(text):
-    s = norm(text).strip(" .?!।,")
+    s = telugu_numbers(norm(text)).strip(" .?!।,")
     s = re.sub(r"\byes,\s+", "yes ", s)
     s = re.sub(r"(?<=\d),(?=\d{3}\b)", "", s)
     s = re.sub(r"(?<=\d)\s*(?:”|\")", " inches", s)
@@ -93,8 +123,6 @@ def clean(text):
         s,
     )
     for word, n in {
-        "ఐదు వందలు": 500,
-        "మూడు వందలు": 300,
         "पाँच सौ": 500,
     }.items():
         s = s.replace(word, str(n))
@@ -118,6 +146,12 @@ def delivery(s):
     for i, day in enumerate(calendar.day_name):
         if day.lower() in s:
             return str(d + timedelta(days=(i - d.weekday()) % 7 or 7))
+    for names in (
+        "జనవరి ఫిబ్రవరి మార్చి ఏప్రిల్ మే జూన్ జూలై ఆగస్టు సెప్టెంబర్ అక్టోబర్ నవంబర్ డిసెంబర్",
+        "जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर",
+    ):
+        for index, name in enumerate(names.split(), 1):
+            s = s.replace(name, calendar.month_name[index].lower())
     for i, month in enumerate(calendar.month_name[1:], 1):
         m = re.search(
             r"(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?"
@@ -184,7 +218,12 @@ def extract(s, draft):
             current = next((g for g in items if g["kind"] == k), None)
             if current is None:
                 current = dict(
-                    kind=k, original=m[0], measurements={}, unit=unit, instructions="", quantity=1
+                    kind=k,
+                    original=m[0],
+                    measurements={},
+                    unit=unit,
+                    instructions="",
+                    quantity=1,
                 )
                 items.append(current)
             qty = find(r"(?:^|[, ]+)(one|two|three|[1-9])\s+$", s[:pos])

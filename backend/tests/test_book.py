@@ -575,13 +575,21 @@ def test_sarvam_transport():
 
     asyncio.run(check())
 
-@pytest.mark.parametrize("question", [
-    "sai mesurments ivvu", "Sai measurements ivvu", "సాయి మెజర్మెంట్స్ ఇవ్వు",
-    "సాయి measurements చెప్పు", "సాయి కొలతలు ఇవ్వు",
-])
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "sai mesurments ivvu",
+        "Sai measurements ivvu",
+        "సాయి మెజర్మెంట్స్ ఇవ్వు",
+        "సాయి measurements చెప్పు",
+        "సాయి కొలతలు ఇవ్వు",
+    ],
+)
 def test_measurement_read_interrupts_draft(question):
     import asyncio
     from app.understand import Tailor
+
     save(sample(name="Sai", aliases=[]))
     agent = Tailor("en", None)
     agent.unfinished = "new order"
@@ -594,14 +602,27 @@ def test_measurement_read_interrupts_draft(question):
 def test_native_transcript_round_trip(monkeypatch):
     import asyncio
     from app.understand import Tailor, Intent
+
     monkeypatch.setenv("DARZI_MODEL", "test")
     agent = Tailor("en", None)
     text = "కస్టమర్ పేరు సాయి, ఒక షర్ట్ chest 32 inches, మొత్తం 800 రేపు"
 
     async def extract(*args):
-        return Intent(language="hi", action="create", name="Sai", total="800",
-                      delivery="tomorrow", garments=[dict(kind="shirt", original="shirt",
-                      sizes=[dict(field="chest", value=32)], unit="in")])
+        return Intent(
+            language="hi",
+            action="create",
+            name="Sai",
+            total="800",
+            delivery="tomorrow",
+            garments=[
+                dict(
+                    kind="shirt",
+                    original="shirt",
+                    sizes=[dict(field="chest", value=32)],
+                    unit="in",
+                )
+            ],
+        )
 
     agent.extractor = extract
     proposal, _ = asyncio.run(agent.respond(text))
@@ -609,3 +630,52 @@ def test_native_transcript_round_trip(monkeypatch):
     row = api.get(f"/api/orders/{saved['order_id']}").json()
     assert row["transcript"] == text and row["order_language"] == "te"
     assert row["name"] == "సాయి" and row["garments"][0]["original"] == "షర్ట్"
+
+
+@pytest.mark.parametrize("day", ["21 డిసెంబర్ 2026", "21 दिसंबर 2026"])
+def test_original_script_delivery(day):
+    from app.commands import delivery
+
+    assert delivery(day) == "2026-12-21"
+
+
+def test_spoken_telugu_amounts_and_sizes(monkeypatch):
+    import asyncio
+    from app.understand import Tailor, Intent
+
+    monkeypatch.setenv("DARZI_MODEL", "test")
+    agent = Tailor("en", None)
+    original = (
+        "రవికి ఒక షర్ట్ కావాలి. చాతి, ముప్పై ఎనిమిది అంగుళాలు. "
+        "మొత్తం, తొమ్మిది వందవు. అడ్వాన్స్ రెండు వందలు. రేపు ఇవ్వాలి."
+    )
+
+    async def extract(text, context, lang):
+        assert "38" in text and "900" in text and "200" in text
+        return Intent(
+            language="te",
+            action="create",
+            name="Ravi",
+            total="900",
+            amount="2",
+            delivery="రేపు",
+            garments=[
+                dict(kind="shirt", unit="in", sizes=[dict(field="chest", value=17)])
+            ],
+        )
+
+    agent.extractor = extract
+    result, _ = asyncio.run(agent.respond(original))
+    row = result["preview"]
+    assert row["name"] == "రవి" and row["transcript"] == original
+    assert row["balance"] == "700"
+    assert row["garments"][0]["measurements"]["chest"] == "38"
+
+
+def test_unknown_measurement_query_does_not_start_order():
+    import asyncio
+    from app.understand import Tailor
+
+    agent = Tailor("en", None)
+    data, _ = asyncio.run(agent.respond("Psi measurements I view"))
+    assert data == {"matches": []} and not agent.draft

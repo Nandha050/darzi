@@ -7,7 +7,7 @@ from indic_transliteration import sanscript
 from .commands import NO, YES, clean
 
 END = re.compile(
-    r"(?:^|[\s,.;!?।:—-])(?:st[oāa]p+u?|staapu|over|ovar|finish|that's all|that’s all|స్టాప్|స్టాపు|స్టాప్ చెయ్|ఓవర్|ఓవరు|అంతే|ఆపు|అయిపోయింది|స్టాప్ చేయి|ఆపండి|anthe|aapu|aapandi|स्टॉप|स्टाप|ओवर|बस इतना ही|रुको|बस|बस हो गया|हो गया|bas ho gaya)(?: please| cheyi| karo)?[\s,.!?।:…]*$",
+    r"(?:^|[\s,.;!?।:—-])(?:st[oāa]p+u?|staapu|over|ovar|finish|that's all|that’s all|స్టాప్|స్టాపు|స్టాప్ చెయ్|ఓవర్|ఓవరు|ఓవర|అంతే|ఆపు|అయిపోయింది|స్టాప్ చేయి|ఆపండి|anthe|aapu|aapandi|स्टॉप|स्टाप|ओवर|बस इतना ही|रुको|बस|बस हो गया|हो गया|bas ho gaya)(?: please| cheyi| karo)?[\s,.!?।:…]*$",
     re.I,
 )
 START = {"en": "Start talking.", "te": "మాట్లాడటం మొదలుపెట్టండి.", "hi": "बोलना शुरू कीजिए।"}
@@ -37,7 +37,13 @@ def romanize(text, speech):
 
 def usable(text, speech):
     """Reject looping output and unrelated scripts before order interpretation."""
-    allowed = {"auto": "en te hi", "te": "en te", "hi": "en hi", "tenglish": "en te", "hinglish": "en hi"}.get(speech, "en")
+    allowed = {
+        "auto": "en te hi",
+        "te": "en te",
+        "hi": "en hi",
+        "tenglish": "en te",
+        "hinglish": "en hi",
+    }.get(speech, "en")
     words = text.casefold().split()
     for c in text:
         if c.isalpha():
