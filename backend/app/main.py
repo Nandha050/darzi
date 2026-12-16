@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 
+from .alternative import conversation, provider
 from .book import Change, Pending, lookup, profile, report
 from .database import Customer, Session
 from .voice import connect, voice_setting
@@ -27,7 +28,11 @@ pending = {}
 
 @app.get("/api/health")
 def health():
-    return {"voice": bool(voice_setting("GEMINI_API_KEY"))}
+    mode = provider()
+    return {
+        "voice": mode != "gemini_live" or bool(voice_setting("GEMINI_API_KEY")),
+        "provider": mode,
+    }
 
 
 @app.get("/api/dashboard")
@@ -114,3 +119,11 @@ async def live(ws: WebSocket, lang: Literal["en", "te", "hi"] = "en"):
         await ws.close(code=1008)
         return
     await connect(ws, lang)
+
+
+@app.websocket("/api/assistant")
+async def assistant(ws: WebSocket, lang: Literal["en", "te", "hi"] = "en"):
+    if ws.headers.get("origin") != origin:
+        await ws.close(code=1008)
+        return
+    await conversation(ws, lang)

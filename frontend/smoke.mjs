@@ -14,8 +14,6 @@ try {
   const field = (name, val) => p.getByLabel(name, { exact: true }).fill(val);
   const name = "Test " + Date.now();
   await p.goto("http://localhost:5173");
-  await button("Start speaking");
-  await p.getByText(/GEMINI_API_KEY/).waitFor();
   await button("New order");
   await field("Name", name);
   await field("Delivery", "2027-01-05");

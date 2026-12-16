@@ -222,3 +222,124 @@ def test_voice_failure(monkeypatch, message, expected):
         "/api/live", headers={"origin": "http://localhost:5173"}
     ) as ws:
         assert ws.receive_json() == {"fatal": expected}
+
+
+def test_keyless_session(monkeypatch):
+    monkeypatch.setenv("VOICE_PROVIDER", "browser")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    assert api.get("/api/health").json() == {"voice": True, "provider": "browser"}
+    with api.websocket_connect(
+        "/api/assistant?lang=en", headers={"origin": "http://localhost:5173"}
+    ) as ws:
+        assert ws.receive_json()["ready"]
+
+        def ask(text):
+            ws.send_json({"text": text})
+            response = {}
+            while not response.get("done"):
+                response.update(ws.receive_json())
+            return response
+
+        assert "partial" in ask(
+            "New order for Nanda, one shirt and one pant, shirt chest 38 inches, pant waist 32"
+        )
+        draft = ask("Total 1500 advance 500 delivery tomorrow")
+        assert draft["preview"]["balance"] == "1000"
+        assert api.get("/api/dashboard").json()["count"] == 0
+        assert ask("Yes")["saved"]["order_id"] == 1
+        assert "32" in ask("What is his waist measurement?")["assistant"]
+        assert (
+            ask("Change his chest to 40 inches")["preview"]["garments"][0][
+                "measurements"
+            ]["chest"]
+            == "40"
+        )
+        assert ask("Confirm")["saved"]["version"] == 2
+        assert ask("Nanda paid 300")["preview"]["balance"] == "700"
+        assert ask("yes")["saved"]["balance"] == "700"
+        assert "saved" not in ask("yes")
+        assert ask("Who has a delivery tomorrow?")["count"] == 1
+        assert ask("Nanda paid 800")["error"]
+        assert ask("Show Nanda's details")["orders"][0]["balance"] == "700"
+
+
+@pytest.mark.parametrize(
+    "lang,command,yes",
+    [
+        ("te", "కొత్త కస్టమర్ రాము, ఒక షర్టు, ఛాతీ 38 అంగుళాలు, మొత్తం 900, రేపు", "అవును"),
+        ("hi", "नया ग्राहक राम, एक शर्ट, छाती 38 इंच, कुल 900, कल", "हाँ"),
+    ],
+)
+def test_local_languages(lang, command, yes):
+    from app.commands import Commands
+
+    session = Commands(lang, None)
+    assert session.handle(command)[0]["preview"]["total"] == "900"
+    assert (
+        session.handle(yes)[0]["saved"]["garments"][0]["measurements"]["chest"] == "38"
+    )
+
+
+def test_sarvam_transport():
+    import asyncio, base64, httpx
+    from unittest.mock import AsyncMock
+    from app.alternative import Sarvam, AsyncSarvamAI, wav
+
+    def respond(req):
+        if req.url.path == "/speech-to-text":
+            assert b"RIFF" in req.content
+            return httpx.Response(
+                200,
+                json={
+                    "transcript": "Show Nanda",
+                    "request_id": "sample",
+                    "language_code": "en-IN",
+                },
+            )
+        if req.url.path == "/text-to-speech":
+            return httpx.Response(
+                200,
+                json={
+                    "audios": [base64.b64encode(wav(bytes(320))).decode()],
+                    "request_id": "sample",
+                },
+            )
+        assert req.url.path == "/v1/chat/completions"
+        body = json.loads(req.content)
+        assert "confirm" not in [t["function"]["name"] for t in body["tools"]]
+        m = {"role": "assistant", "content": "No records."}
+        if body["messages"][-1]["role"] == "user":
+            m["tool_calls"] = [
+                dict(
+                    id="a",
+                    type="function",
+                    function=dict(name="search", arguments='{"query":"Nanda"}'),
+                )
+            ]
+        return httpx.Response(
+            200,
+            json={
+                "id": "sample",
+                "object": "chat.completion",
+                "model": body["model"],
+                "created": 1,
+                "choices": [{"index": 0, "message": m, "finish_reason": "stop"}],
+                "usage": {
+                    "prompt_tokens": 1,
+                    "completion_tokens": 1,
+                    "total_tokens": 2,
+                },
+            },
+        )
+
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            client = AsyncSarvamAI(api_subscription_key="offline", httpx_client=http)
+            adapter = Sarvam(client, "en", None)
+            ws = AsyncMock()
+            text = await adapter.transcribe(bytes(320))
+            assert await adapter.ask(text, ws) == "No records."
+            ws.send_json.assert_awaited_once_with({"matches": []})
+            assert await adapter.speak("No records.") == bytes(320)
+
+    asyncio.run(check())

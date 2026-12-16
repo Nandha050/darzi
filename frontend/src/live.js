@@ -1,4 +1,20 @@
+import { browserSpeech, detector } from "./speech";
 export function start(lang, update) {
+  let browser,
+    sarvam = false,
+    waiting = false;
+  const vad = detector((audio) => {
+    waiting = true;
+    update({ state: "working" });
+    socket.send(audio);
+  });
+  function send(data) {
+    if (closed || socket?.readyState !== 1) return;
+    browser?.wait();
+    waiting = true;
+    update({ state: "working" });
+    socket.send(JSON.stringify(data));
+  }
   let socket,
     ctx,
     stream,
@@ -15,6 +31,7 @@ export function start(lang, update) {
   function stop(error) {
     if (closed) return;
     closed = true;
+    browser?.stop();
     clear();
     stream?.getTracks().forEach((t) => t.stop());
     node?.disconnect();
@@ -25,29 +42,35 @@ export function start(lang, update) {
   async function run() {
     try {
       update({ state: "connecting" });
-      ctx = new AudioContext({ sampleRate: 16000 });
-      await ctx.resume();
       const health = await fetch("/api/health").then((r) => r.json());
       if (closed) return;
       if (!health.voice) return stop("key");
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-        },
-      });
-      if (closed) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
+      sarvam = health.provider === "sarvam";
+      if (health.provider === "browser") {
+        browser = browserSpeech(lang, update, send);
+        update({ browser: true });
+      } else {
+        ctx = new AudioContext({ sampleRate: 16000 });
+        await ctx.resume();
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
+        });
+        if (closed) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        await ctx.audioWorklet.addModule("/pcm.js");
+        if (closed) return;
+        node = new AudioWorkletNode(ctx, "pcm");
       }
-      await ctx.audioWorklet.addModule("/pcm.js");
-      if (closed) return;
-      node = new AudioWorkletNode(ctx, "pcm");
       socket = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
           location.host +
-          "/api/live?lang=" +
+          (browser || sarvam ? "/api/assistant?lang=" : "/api/live?lang=") +
           lang,
       );
       socket.binaryType = "arraybuffer";
@@ -58,11 +81,30 @@ export function start(lang, update) {
         if (typeof data === "string") {
           const event = JSON.parse(data);
           if (event.fatal) return stop(event.fatal);
+          if (browser) {
+            if (event.ready) browser.listen();
+            update(event);
+            if (event.assistant) browser.speak(event.assistant);
+            return;
+          }
+          if (event.synthesize && window.speechSynthesis) {
+            const u = new SpeechSynthesisUtterance(event.synthesize);
+            u.lang = lang + "-IN";
+            window.speechSynthesis.speak(u);
+          }
           if (event.ready) {
             ctx.createMediaStreamSource(stream).connect(node);
             node.connect(ctx.destination);
             node.port.onmessage = (e) => {
-              if (!muted && socket.readyState === 1) socket.send(e.data);
+              if (!muted && socket.readyState === 1) {
+                if (!sarvam) socket.send(e.data);
+                else if (
+                  !waiting &&
+                  !playing.size &&
+                  !window.speechSynthesis?.speaking
+                )
+                  vad.push(e.data);
+              }
             };
             update({ state: "listening" });
           }
@@ -70,6 +112,7 @@ export function start(lang, update) {
             clear();
             update({ state: "listening" });
           }
+          if (event.done) waiting = false;
           if (event.done && !playing.size) update({ state: "listening" });
           update(event);
           return;
@@ -108,8 +151,10 @@ export function start(lang, update) {
     stop: () => stop(),
     mute(value) {
       muted = value;
+      browser?.mute(value);
+      vad.reset();
       stream?.getAudioTracks().forEach((t) => (t.enabled = !value));
     },
-    send: (data) => socket.send(JSON.stringify(data)),
+    send,
   };
 }

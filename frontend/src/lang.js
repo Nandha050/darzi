@@ -1,6 +1,13 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 const rows = `Home|హోమ్|होम
+typing|టైప్ చేయండి|लिखें
+Type a command|ఆదేశం టైప్ చేయండి|निर्देश लिखें
+Send|పంపు|भेजें
+voiceUnavailable|వాయిస్ అందుబాటులో లేదు. టైప్ చేయండి లేదా Chrome వాడండి.|आवाज़ उपलब्ध नहीं है। लिखें या Chrome इस्तेमाल करें।
+sarvamKey|backend/.env లో SARVAM_API_KEY తనిఖీ చేయండి.|backend/.env में SARVAM_API_KEY जाँचें।
+sarvamError|Sarvam కనెక్షన్ విఫలమైంది.|Sarvam कनेक्शन विफल हुआ।
+commandExample|కొత్త కస్టమర్ రాము, ఒక షర్టు, ఛాతీ 38 అంగుళాలు, మొత్తం 900, రేపు|नया ग्राहक राम, एक शर्ट, छाती 38 इंच, कुल 900, कल
 Orders|ఆర్డర్లు|ऑर्डर
 Customers|కస్టమర్లు|ग्राहक
 New order|కొత్త ఆర్డర్|नया ऑर्डर
@@ -88,24 +95,34 @@ const resources = Object.fromEntries(
   ]),
 );
 Object.assign(resources.en.translation, {
+  typing: "Type a command",
+  commandExample:
+    "Try “New order for Nanda, one shirt, chest 38 inches, total 900, advance 200, delivery tomorrow”",
+  voiceUnavailable:
+    "Speech recognition is unavailable. Type below or try Chrome with microphone access.",
+  sarvamKey:
+    "Check SARVAM_API_KEY in backend/.env or choose VOICE_PROVIDER=browser.",
+  sarvamError:
+    "Sarvam could not process this turn. Check the service and retry.",
   key: "For voice, set GEMINI_API_KEY in backend/.env and try again. You can still use New order.",
   permission: "Allow microphone access and retry.",
   connection: "Connection failed. Check the server and retry.",
   quota: "Voice quota exhausted. Try later.",
-  freeTier: "Google says this project cannot use the Gemini free tier. Set GEMINI_API_KEY in backend/.env to a key from an eligible project, then retry.",
-  invalidKey: "Google rejected access. Check the Gemini API key and its permissions in AI Studio.",
-  liveModel: "Gemini Live endpoint or model unavailable. Check GEMINI_LIVE_MODEL and the API version.",
+  freeTier:
+    "Google says this project cannot use the Gemini free tier. Set GEMINI_API_KEY in backend/.env to a key from an eligible project, then retry.",
+  invalidKey:
+    "Google rejected access. Check the Gemini API key and its permissions in AI Studio.",
+  liveModel:
+    "Gemini Live endpoint or model unavailable. Check GEMINI_LIVE_MODEL and the API version.",
   idle: "Session ended",
   in_progress: "In progress",
   working: "Checking records",
 });
-i18n
-  .use(initReactI18next)
-  .init({
-    resources,
-    lng: localStorage.lang || "en",
-    fallbackLng: "en",
-    keySeparator: false,
-    interpolation: { escapeValue: false },
-  });
+i18n.use(initReactI18next).init({
+  resources,
+  lng: localStorage.lang || "en",
+  fallbackLng: "en",
+  keySeparator: false,
+  interpolation: { escapeValue: false },
+});
 export default i18n;

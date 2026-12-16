@@ -55,6 +55,9 @@ function App() {
     [q, search] = useState(""),
     [matches, setMatches] = useState([]);
   const [detail, show] = useState(null),
+    [browser, setBrowser] = useState(false),
+    [interim, setInterim] = useState(""),
+    [speechError, setSpeechError] = useState(""),
     [form, edit] = useState(null),
     [draft, preview] = useState(null),
     [notice, say] = useState(""),
@@ -117,6 +120,9 @@ function App() {
     display(null);
   }
   function receive(e) {
+    if (e.browser) setBrowser(true);
+    if (e.interim !== undefined) setInterim(e.interim);
+    if (e.speechError) setSpeechError(e.speechError);
     if (e.state) phase(e.state);
     if (e.state === "idle") {
       preview(null);
@@ -157,6 +163,9 @@ function App() {
     }
   }
   function begin() {
+    setBrowser(false);
+    setSpeechError("");
+    setInterim("");
     navigate("Home");
     transcript([]);
     live.current = start(i18n.language, receive);
@@ -467,6 +476,37 @@ function App() {
         )}
         {active ? (
           <section className="panel p-5 grid gap-3" aria-live="polite">
+            {browser && (
+              <>
+                {speechError && <p className="notice">{t(speechError)}</p>}
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const input = e.currentTarget.elements.command;
+                    if (input.value.trim()) {
+                      live.current.send({ text: input.value.trim() });
+                      input.value = "";
+                    }
+                  }}
+                >
+                  <input
+                    name="command"
+                    aria-label={t("Type a command")}
+                    placeholder={t("Type a command")}
+                    maxLength={3000}
+                  />
+                  <button
+                    className="primary"
+                    disabled={state === "connecting" || state === "working"}
+                  >
+                    {t("Send")}
+                  </button>
+                </form>
+                <small>{t("commandExample")}</small>
+                {interim && <p>{interim}</p>}
+              </>
+            )}
             {lines.map((l, i) => (
               <p key={i}>
                 <b>{l.role === "assistant" ? "Darzi" : "🎙"} </b>
