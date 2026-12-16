@@ -66,7 +66,7 @@ def language(text, default):
     if re.search("[ऀ-ॿ]", text):
         return "hi"
     if re.search(
-        r"\b(ivvu|ivvandi|ivvu ra|ivvalandi|entha|enthaindi|ivvali|ichadu|cheppu|cheppandi|repu|kavali|undali|ki entha|eppudu|chupinchu|icharu|chesadu)\b",
+        r"\b(ivvu|iivu|ivvandi|ivvu ra|ivvalandi|entha|enthaindi|ivvali|ichadu|cheppu|cheppandi|repu|kavali|undali|ki entha|eppudu|chupinchu|icharu|chesadu)\b",
         text,
         re.I,
     ):
@@ -111,6 +111,11 @@ def name_key(value):
     return re.sub(r"([aeiou])\1+", r"\1", value)
 
 
+def spoken_name(value):
+    # Read-only comparison for Indian English spellings, never a customer ID.
+    return name_key(value).replace("w", "v").replace("msh", "ms")
+
+
 def direct_question(text, lang, cid):
     """Answer unambiguous read-only questions immediately, even during model startup."""
     s = clean(text)
@@ -129,7 +134,7 @@ def direct_question(text, lang, cid):
                 ("address", "address|చిరునామా|पता"),
                 (
                     "measurements",
-                    "mea?su?re?ments?|mesurments?|measure ments?|sizes?\\b|మెజ[రర్]|మెష[రర్]|కొలత|kolatal|నాపు|नाप|मेज़?र|naap",
+                    "m[ae]+su?re?ments?|mesurments?|measure ments?|sizes?\\b|మెజ[రర్]|మెష[రర్]|కొలత|kolatal|నాపు|नाप|मेज़?र|naap",
                 ),
                 (
                     "delivery",
@@ -177,22 +182,41 @@ def direct_question(text, lang, cid):
         and re.search(r"(?<!\w)" + re.escape(script_key(v)) + r"(?!\w)", script_key(s))
     }
     if not names and question == "measurements":
-        spoken = name_key(s)
-        names = {
-            v
+        if re.search("stitch|needs a|wants|order for|కుట్టాలి|चाहिए", s):
+            return None
+        spoken = spoken_name(s)
+        possible = {
+            c["customer_id"]: v
             for c in people
-            for v in [c["name"], c["name"].split()[0], *c["aliases"]]
+            for v in [c["name"].split()[0], c["name"], *c["aliases"]]
             if v
-            and re.search(r"(?<![a-z])" + re.escape(name_key(v)) + r"(?![a-z])", spoken)
-        }
-        if (
-            not names
-            and not re.search(r"\b(his|her|their|he|she|it)\b|అతని|ఆమె|उसका|उसकी", s)
             and re.search(
-                r"ivvu|ivvandi|cheppu|ఇవ్వు|చెప్పు|बताओ|batao|dikhao|show|mea?su?re?ments?|mesurments?|కొలత|మెజ|नाप",
-                s,
+                r"(?<![a-z])" + re.escape(spoken_name(v)) + r"(?:ki|ku)?(?![a-z])",
+                spoken,
             )
+        }
+        if len(possible) > 1:
+            return Intent(language=lang, action="clarify")
+        names = set(possible.values())
+        if not names and not re.search(
+            r"\b(his|her|their|he|she|it)\b|అతని|ఆమె|उसका|उसकी", s
         ):
+            # Keep unknown names in lookup mode even when a draft is open.
+            query = re.sub(
+                r"^(?:please )?(?:give me|show me|show|tell me|get) +", "", s
+            )
+            name = re.split(r"m[ae]+su?re?ments?|measure ments?|కొలత|మెజ|మెష|नाप", query)[
+                0
+            ]
+            name = name.strip(" ,.-")
+            if name and name != query and len(name.split()) <= 4:
+                return Intent(
+                    language=lang,
+                    action="customer",
+                    name=name,
+                    question="measurements",
+                    field=field,
+                )
             return Intent(language=lang, action="clarify")
     if names:
         longest = max(names, key=len)
@@ -460,9 +484,9 @@ class Tailor(Commands):
                     )
                     if candidates
                     else tr(
-                        "I couldn't find that customer. What’s their phone number?",
-                        "ఆ పేరు దొరకలేదు. ఫోన్ నంబర్ చెప్పండి.",
-                        "नाम नहीं मिला। फ़ोन नंबर बताएँ।",
+                        f"I couldn’t find a saved customer named {key}. Please check the spelling or phone number.",
+                        f"{key} పేరుతో కస్టమర్ దొరకలేదు. పేరు లేదా ఫోన్ నంబర్ తనిఖీ చేయండి.",
+                        f"{key} नाम का ग्राहक नहीं मिला। नाम या फ़ोन नंबर जाँचें।",
                     )
                 )
                 return {"matches": matches or candidates}, msg

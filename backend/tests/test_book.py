@@ -391,7 +391,9 @@ def test_finish_releases_mic_and_rejects_queued_noise(monkeypatch):
         assert ws.receive_json()["dictation"]
         ws.send_json({"finish": True})
         event = ws.receive_json()
-        assert event["paused"] and event["done"] and event["speechError"] == "incomplete"
+        assert (
+            event["paused"] and event["done"] and event["speechError"] == "incomplete"
+        )
         ws.send_json({"fragment": "background speech"})
         ws.send_json({"resume": True})
         ws.send_json({"fragment": "Ravi"})
@@ -465,6 +467,7 @@ def test_spoken_numbers_and_cancellation():
 def test_whisper_socket(monkeypatch, status):
     monkeypatch.setenv("VOICE_PROVIDER", "sarvam" if status else "whisper")
     if status:
+        monkeypatch.setattr("app.alternative._rejected_key", None)
         monkeypatch.setenv("SARVAM_API_KEY", "test-only")
         tmp_path = Path(temp.name)
         monkeypatch.setattr("app.alternative.MODEL", tmp_path)
@@ -490,6 +493,12 @@ def test_whisper_socket(monkeypatch, status):
         ws.send_bytes(bytes(16000))
         if status:
             assert ws.receive_json()["fallback"]
+            if status in (401, 403):
+                from app.alternative import provider
+
+                assert provider() == "whisper"
+                monkeypatch.setenv("SARVAM_API_KEY", "replacement")
+                assert provider() == "sarvam"
         response = {}
         while not response.get("done"):
             response.update(ws.receive_json())
@@ -729,3 +738,34 @@ def test_fast_telugu_amount_recognition():
     from app.commands import clean
 
     assert clean("మొత్తం తోమిది వందవు. అడ్వాన్స్ రెండు వందలు") == "మొత్తం 900. అడ్వాన్స్ 200"
+
+
+@pytest.mark.parametrize("saved_name", ["Vamsi", "Vamshi", "వంశీ", "Wamsi"])
+@pytest.mark.parametrize(
+    "phrase",
+    ["Give me wamsi, measurements.", "wamsi masurments iivu", "వంశీ కొలతలు ఇవ్వు"],
+)
+def test_spoken_measurement_variants(saved_name, phrase):
+    import asyncio
+    from app.understand import Tailor
+
+    save(sample(name=saved_name, aliases=[]))
+    agent = Tailor("te", None)
+    agent.unfinished = "customer name"
+    data, answer = asyncio.run(agent.respond(phrase))
+    assert data["orders"][0]["name"] == saved_name and "38" in answer
+    assert not agent.current and not agent.unfinished
+
+
+def test_missing_and_ambiguous_spoken_names():
+    import asyncio
+    from app.understand import Tailor
+
+    agent = Tailor("te", None)
+    phrase = "Give me wamsi, measurements."
+    data, answer = asyncio.run(agent.respond(phrase))
+    assert "wamsi" in answer and "దొరకలేదు" in answer
+    save(sample(name="Vamsi", aliases=[]))
+    save(sample(name="Vamshi", aliases=[]))
+    data, answer = asyncio.run(agent.respond(phrase))
+    assert "orders" not in data and not agent.current

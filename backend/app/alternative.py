@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import io
+import hashlib
 import json
 import wave
 from contextlib import suppress
@@ -16,10 +17,16 @@ from .offline import MODEL, recognize
 from .understand import Intent, Tailor, extraction_prompt, language
 
 greetings = {}
+_rejected_key = None
 
 
 def provider():
-    return voice_setting("VOICE_PROVIDER") or "browser"
+    selected = voice_setting("VOICE_PROVIDER") or "browser"
+    if selected == "sarvam" and _rejected_key:
+        key = voice_setting("SARVAM_API_KEY") or ""
+        if hashlib.sha256(key.encode()).digest() == _rejected_key:
+            return "whisper"
+    return selected
 
 
 def wav(pcm):
@@ -128,6 +135,7 @@ async def conversation(ws, lang, speech="auto"):
 
             async def fallback(exc):
                 nonlocal remote, mode
+                global _rejected_key
                 if not available or getattr(exc, "status_code", None) not in (
                     401,
                     402,
@@ -135,6 +143,8 @@ async def conversation(ws, lang, speech="auto"):
                     429,
                 ):
                     return False
+                if exc.status_code in (401, 403):
+                    _rejected_key = hashlib.sha256(key.encode()).digest()
                 remote = None
                 mode = "whisper"
                 local.extractor = None
