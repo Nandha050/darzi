@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import time
 from contextlib import suppress
@@ -13,6 +14,38 @@ from .book import Change, Pending, lookup, report, require, today
 from .database import Conversation, Session, now, voice_setting
 
 MODEL = os.getenv("GEMINI_LIVE_MODEL") or "gemini-3.1-flash-live-preview"
+
+
+def live_client(key):
+    # The SDK defaults to v1, where BidiGenerateContent returns HTTP 404.
+    return genai.Client(
+        api_key=key,
+        http_options=types.HttpOptions(
+            api_version="v1beta", base_url="https://generativelanguage.googleapis.com"
+        ),
+    ).aio
+
+
+def failure_code(exc):
+    message = str(exc).lower()
+    if "free tier is not available" in message or "free tier is unavailable" in message:
+        return "freeTier"
+    if any(k in message for k in ("429", "quota", "resource_exhausted")):
+        return "quota"
+    if any(
+        k in message
+        for k in (
+            "api_key_invalid",
+            "api key not valid",
+            "api key expired",
+            "permission_denied",
+            "403",
+        )
+    ):
+        return "invalidKey"
+    if "404" in message or "not supported for bidigeneratecontent" in message:
+        return "liveModel"
+    return "connection"
 
 
 class Query(BaseModel, extra="forbid"):
@@ -224,24 +257,19 @@ async def connect(ws, lang):
         db.flush()
         sid = row.id
     try:
-        async with genai.Client(api_key=key).aio as client:
+        async with live_client(key) as client:
             async with client.live.connect(
                 model=voice_setting("GEMINI_LIVE_MODEL") or MODEL, config=config(lang)
             ) as live:
                 await ws.send_json({"ready": True})
                 await bridge(ws, live, Agent(sid))
     except Exception as exc:
+        code = failure_code(exc)
+        logging.getLogger("uvicorn.error").warning(
+            "Darzi Live failed (%s, %s)", code, type(exc).__name__
+        )
         with suppress(Exception):
-            await ws.send_json(
-                {
-                    "fatal": "quota"
-                    if any(
-                        k in str(exc).lower()
-                        for k in ("429", "quota", "resource_exhausted")
-                    )
-                    else "connection"
-                }
-            )
+            await ws.send_json({"fatal": code})
     finally:
         with Session.begin() as db:
             db.get(Conversation, sid).ended = now()

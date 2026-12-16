@@ -1,6 +1,6 @@
-# Limitations and failure log
+﻿# Limitations and failure log
 
-- No Gemini credential was available during development. The SDK connection setup, audio encoding and tool response were exercised against a test transport. Real provider acceptance, quota, microphone hardware, Telugu, Hindi, mixed speech, latency and regional accents remain unverified.
+- Live connection testing identified an HTTP 404 on the SDK default v1 endpoint. The adapter now selects v1beta. Google then rejected the configured project with code 1008 because the free tier was unavailable. An eligible project is required. No paid fallback is enabled. Replacing a key within the same ineligible project may leave this unchanged. The error display was verified in Edge. Live speech and multilingual recognition remain unverified.
 - The initial browser test used an overly strict garment selector and an ambiguous balance locator. Scoping the selectors fixed both failures. The subsequent rehearsal passed.
 - The first SDK test assumed camelCase serialization throughout. The installed SDK uses mixed field conventions. The test now parses messages through the SDK's typed model.
 - Vite reports unused use-client directives in Lucide modules. The production build completes.

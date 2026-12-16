@@ -146,10 +146,9 @@ def test_live_sdk_wire_format(monkeypatch):
     import asyncio
     from unittest.mock import AsyncMock, MagicMock
 
-    from google import genai
     from google.genai import types
 
-    from app.voice import MODEL
+    from app.voice import MODEL, live_client
 
     socket = AsyncMock()
     socket.recv.side_effect = [
@@ -162,7 +161,7 @@ def test_live_sdk_wire_format(monkeypatch):
     monkeypatch.setattr("google.genai.live.ws_connect", transport)
 
     async def exercise():
-        async with genai.Client(api_key="offline-test").aio as client:
+        async with live_client("offline-test") as client:
             async with client.live.connect(model=MODEL, config=config("te")) as live:
                 await live.send_realtime_input(
                     audio=types.Blob(data=b"\x00\x00", mime_type="audio/pcm;rate=16000")
@@ -181,6 +180,10 @@ def test_live_sdk_wire_format(monkeypatch):
                         )
 
     asyncio.run(exercise())
+    assert (
+        transport.call_args.args[0]
+        == "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    )
     setup, audio, result = [
         json.loads(call.args[0]) for call in socket.send.call_args_list
     ]
@@ -194,3 +197,28 @@ def test_live_sdk_wire_format(monkeypatch):
     assert types.LiveClientMessage.model_validate(
         result
     ).tool_response.function_responses[0].response == {"matches": []}
+
+
+@pytest.mark.parametrize(
+    "message,expected",
+    [
+        (
+            "1008 The Gemini API free tier is not available for this project.",
+            "freeTier",
+        ),
+        ("HTTP 404", "liveModel"),
+        ("API key not valid", "invalidKey"),
+        ("429 RESOURCE_EXHAUSTED", "quota"),
+        ("Network unavailable", "connection"),
+    ],
+)
+def test_voice_failure(monkeypatch, message, expected):
+    def reject(key):
+        raise RuntimeError(message)
+
+    monkeypatch.setenv("GEMINI_API_KEY", "offline-test")
+    monkeypatch.setattr("app.voice.live_client", reject)
+    with api.websocket_connect(
+        "/api/live", headers={"origin": "http://localhost:5173"}
+    ) as ws:
+        assert ws.receive_json() == {"fatal": expected}

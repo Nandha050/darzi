@@ -56,6 +56,9 @@ working|పరిశీలిస్తున్నాను|जाँच रह�
 key|వాయిస్ కోసం backend/.env లో GEMINI_API_KEY చేర్చండి.|आवाज़ के लिए backend/.env में GEMINI_API_KEY जोड़ें।
 permission|మైక్ అనుమతి ఇవ్వండి.|माइक की अनुमति दें।
 connection|కనెక్షన్ విఫలమైంది. మళ్లీ ప్రయత్నించండి.|कनेक्शन विफल। फिर कोशिश करें।
+freeTier|ఈ ప్రాజెక్టుకు Gemini ఉచిత సేవ అందుబాటులో లేదు. అర్హత ఉన్న ప్రాజెక్టు కీని backend/.env లో పెట్టండి.|इस प्रोजेक्ट के लिए Gemini की मुफ़्त सेवा उपलब्ध नहीं है। backend/.env में योग्य प्रोजेक्ट की कुंजी डालें।
+invalidKey|Gemini కీ లేదా అనుమతులను తనిఖీ చేయండి.|Gemini कुंजी और अनुमतियाँ जाँचें।
+liveModel|Gemini Live మోడల్ లేదా కనెక్షన్ చిరునామా అందుబాటులో లేదు.|Gemini Live मॉडल या कनेक्शन का पता उपलब्ध नहीं है।
 quota|వాయిస్ పరిమితి ముగిసింది.|वॉइस सीमा पूरी हुई।
 idle|సంభాషణ ముగిసింది|सत्र समाप्त
 pending|పెండింగ్|बाकी
@@ -89,6 +92,9 @@ Object.assign(resources.en.translation, {
   permission: "Allow microphone access and retry.",
   connection: "Connection failed. Check the server and retry.",
   quota: "Voice quota exhausted. Try later.",
+  freeTier: "Google says this project cannot use the Gemini free tier. Set GEMINI_API_KEY in backend/.env to a key from an eligible project, then retry.",
+  invalidKey: "Google rejected access. Check the Gemini API key and its permissions in AI Studio.",
+  liveModel: "Gemini Live endpoint or model unavailable. Check GEMINI_LIVE_MODEL and the API version.",
   idle: "Session ended",
   in_progress: "In progress",
   working: "Checking records",
