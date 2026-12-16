@@ -2,11 +2,17 @@
 
 React, Vite, Tailwind, Lucide and react-i18next serve the local interface. Vite proxies /api requests including WebSockets to FastAPI. The frontend never receives a Gemini key.
 
-## Live path
+## Voice paths
 
-MediaDevices requests mono capture with echo cancellation and noise suppression. A 16 kHz AudioContext handles device resampling. An AudioWorklet batches 640 samples into 40 ms signed PCM16 frames. FastAPI streams these over the official google-genai asynchronous client. Gemini handles voice activity detection with 1.2 seconds of silence configured. The browser schedules returned 24 kHz buffers on its audio clock and clears queued sources on interruptions. End closes the context, tracks and socket. The bridge times out after approximately 150 seconds without transcripts. Start a new session to recover after a disconnect.
+The frontend reads /api/health at session start. Browser, Whisper and Sarvam use /api/assistant. Gemini uses /api/live. FastAPI checks the browser origin and accepts one session per WebSocket. Ending closes audio capture and clears the pending proposal.
 
-The provider adapter and system instructions are in backend/app/voice.py. See [Live capabilities](https://ai.google.dev/gemini-api/docs/live-guide) and [tool calling](https://ai.google.dev/gemini-api/docs/live-tools). The model holds conversational context. Search returns normalized names, aliases, mobile matches and RapidFuzz candidates. The assistant asks for disambiguation. read_book accepts validated customer, order and period filters. It returns history, balances, counts and pending garment quantities. show_draft displays incomplete information. prepare accepts a JSON-encoded Pydantic Change. Correction replaces the current proposal. confirm needs its opaque token and a later model turn. Another lookup or cancellation invalidates the proposal. Buttons bypass model interpretation for confirmation.
+Browser mode uses Web Speech recognition in the selected locale and combines final fragments after a pause. It pauses recognition during synthesis. Browser and Whisper transcripts and typed commands go to app/commands.py. The parser resolves simple customer references, fields, measurements, dates and payments. It accepts a restricted vocabulary, uses exact names and aliases, and asks for a phone when multiple customers match. It requires one active order to edit by voice. Use the order page for ambiguous records.
+
+Whisper and Sarvam use mono PCM16 from a 16 kHz AudioWorklet. A lightweight energy detector keeps pre-roll and ends each utterance after 1.2 seconds of quiet or about 30 seconds of speech. Whisper runs on a worker thread and caches one model. Replies use browser speech synthesis. These providers take turns and do not support Gemini-style barge-in.
+
+The optional Sarvam adapter sends one WAV per turn to Saaras, uses the Sarvam chat SDK with validated database tools and plays 24 kHz Bulbul audio. Browser synthesis is the fallback for speech output. The model cannot call confirm. An explicit recognized affirmative or a confirmation button applies the current preview. See [speech recognition](https://docs.sarvam.ai/api-reference-docs/speech-to-text/transcribe), [chat](https://docs.sarvam.ai/api-reference-docs/chat/chat-completions) and [synthesis](https://docs.sarvam.ai/api-reference-docs/text-to-speech/convert).
+
+Gemini Live streams 40 ms PCM frames, uses server voice activity detection and plays 24 kHz audio with interruption cancellation. The Gemini and Sarvam adapters share search, read_book, show_draft, prepare and cancel. Gemini can additionally confirm a token on a later turn. The original Google project was rejected for free-tier access.
 
 ## Storage and writes
 

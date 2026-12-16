@@ -41,19 +41,56 @@ YES = {
 }
 NO = {"cancel", "no", "stop", "వద్దు", "రద్దు", "नहीं", "रद्द"}
 NUM = r"(\d+(?:\.\d+)?)"
+ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+NUMBERS = {word: i for i, word in enumerate(ONES)}
+NUMBERS.update(
+    {
+        w: 10 * i
+        for i, w in enumerate(
+            "twenty thirty forty fifty sixty seventy eighty ninety".split(), 2
+        )
+    }
+)
+
+
+def spoken_number(match):
+    words = match.group().replace("-", " ").split()
+    if all(w in ONES[:10] for w in words):
+        return "".join(str(NUMBERS[w]) for w in words)
+    n = total = 0
+    for w in words:
+        if w == "thousand":
+            total += n * 1000
+            n = 0
+        elif w == "hundred":
+            n *= 100
+        elif w != "and":
+            n += NUMBERS[w]
+    return str(total + n)
 
 
 def clean(text):
-    s = norm(text).strip(" .?!।")
+    s = norm(text).strip(" .?!।,")
+    s = re.sub(r"\byes,\s+", "yes ", s)
     s = re.sub(r"(?<=\d),(?=\d{3}\b)", "", s)
+    s = re.sub(r"(?<=\d)\s*(?:”|\")", " inches", s)
+    s = re.sub(r"\b(?:rupees|rs\.?)\s*(?=\d)", "", s)
+    words = "|".join(NUMBERS)
+    s = re.sub(
+        r"\b(?:"
+        + words
+        + r")(?:(?:[ -](?:hundred|thousand|"
+        + words
+        + r"))|(?: and (?:"
+        + words
+        + r")))*\b",
+        spoken_number,
+        s,
+    )
     for word, n in {
         "ఐదు వందలు": 500,
         "మూడు వందలు": 300,
         "पाँच सौ": 500,
-        "five hundred": 500,
-        "three hundred": 300,
-        "fifteen hundred": 1500,
-        "one thousand five hundred": 1500,
     }.items():
         s = s.replace(word, str(n))
     return s
@@ -107,7 +144,7 @@ def extract(s, draft):
         ("total", "total(?: amount)?|మొత్తం|कुल"),
         ("amount", "advance|అడ్వాన్స్|एडवांस"),
     ]:
-        v = find(r"(?:" + words + r")(?: is| of)?[: ₹]*" + NUM, s) or find(
+        v = find(r"(?:" + words + r")(?: is| of)?[:, ₹]*" + NUM, s) or find(
             NUM + r"\s*(?:" + words + r")", s
         )
         if v:
@@ -115,6 +152,8 @@ def extract(s, draft):
     when = delivery(s)
     if when:
         draft["delivery"] = when
+    if re.search(r"\bcm\b|centimet",s) and re.search(r"inch|అంగుళ|इंच",s):
+        raise ValueError("Specify one measurement unit at a time")
     unit = (
         "cm"
         if re.search(r"\bcm\b|centimet", s)
@@ -127,7 +166,7 @@ def extract(s, draft):
     patterns = {
         **KINDS,
         **{
-            k: "(?:" + v + r")(?: is| to| from \d+ to)?[: ]*" + NUM
+            k: "(?:" + v + r")(?: is| to| from \d+ to)?[:, ]*" + NUM
             for k, v in FIELDS.items()
         },
     }
@@ -149,13 +188,15 @@ def extract(s, draft):
         else:
             if current is None:
                 raise ValueError("Choose a garment first")
+            if unit and current.get("unit") and unit != current["unit"]:
+                raise ValueError("Check measurement units")
             current["measurements"][k] = m[1]
     for item in items:
         if unit and not item.get("unit"):
             item["unit"] = unit
         if item["kind"] == "shirt":
             notes = re.findall(
-                r"full sleeves?|full hands|half sleeves?|one pocket|two pockets", s
+                r"full sleeves?|full hands|half sleeves?|1 pocket|2 pockets", s
             )
             if notes:
                 item["instructions"] = ", ".join(notes)
@@ -168,6 +209,7 @@ class Commands(Pending):
         self.lang = lang
         self.cid = None
         self.draft = None
+        self.new_customer = False
 
     def tr(self, en, te, hi):
         return {"en": en, "te": te, "hi": hi}[self.lang]
@@ -202,10 +244,11 @@ class Commands(Pending):
         if create or self.draft:
             if create:
                 self.draft = {"action": "create", "language": self.lang}
+                self.new_customer = bool(
+                    re.search("new customer|కొత్త కస్టమర్|नया ग्राहक", s)
+                )
             draft = extract(s, self.draft)
-            if draft.get("name") and not re.search(
-                "new customer|కొత్త కస్టమర్|नया ग्राहक", s
-            ):
+            if draft.get("name") and not self.new_customer:
                 with Session() as db:
                     matches = [c for c in lookup(db, draft["name"]) if c["exact"]]
                 if draft.get("phone"):

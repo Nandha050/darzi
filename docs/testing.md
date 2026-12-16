@@ -9,7 +9,13 @@ $env:DATABASE_URL='sqlite:///./browser-test.db'
 .venv/Scripts/python -m uvicorn app.main:app --port 8011
 ```
 
-Run `node smoke.mjs` from frontend without a Gemini key configured on that test server. Each run writes a fictional order to browser-test.db. Run `node audio-test.mjs` for synthetic audio capture, playback, interruption, mute and shutdown. Neither test measures actual speech accuracy.
+Run `node smoke.mjs` from frontend with the isolated server running. Each run writes a fictional order to browser-test.db. Run `node audio-test.mjs` for synthetic audio capture, playback, interruption, mute and shutdown. Neither test measures actual speech accuracy.
+
+## Keyless audio checks
+
+Run `node commands-test.mjs` with the seeded book and browser or Whisper mode. It injects recognition events, checks a preview, cancels and looks up Ravi. The tests use fictional data.
+
+With Whisper configured and Chrome installed, run `node whisper-test.mjs path-to-query.wav` using a spoken recording of ?Who has a delivery tomorrow?? followed by quiet. The script sends it through Chrome's synthetic microphone and compares the response against SQLite. Run `node whisper-test.mjs path-to-order.wav order` with the exact English example displayed in the app for a ?900 shirt and ?200 advance. This test cancels the preview. Do not use real customer recordings.
 
 ## Live checklist
 

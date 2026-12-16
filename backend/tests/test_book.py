@@ -263,6 +263,41 @@ def test_keyless_session(monkeypatch):
         assert ask("Show Nanda's details")["orders"][0]["balance"] == "700"
 
 
+def test_spoken_numbers_and_cancellation():
+    from app.commands import Commands
+
+    assistant = Commands("en", None)
+    proposal, _ = assistant.handle(
+        "New order for Nanda, one shirt, chest thirty-eight inches, total nine hundred, advance two hundred, delivery tomorrow"
+    )
+    assert proposal["preview"]["balance"] == "700"
+    assert proposal["preview"]["garments"][0]["measurements"] == {"chest": "38"}
+    assistant.handle("cancel")
+    assert "saved" not in assistant.handle("yes")[0]
+    assert api.get("/api/dashboard").json()["count"] == 0
+
+
+def test_whisper_socket(monkeypatch):
+    monkeypatch.setenv("VOICE_PROVIDER", "whisper")
+
+    def recognize(audio, lang):
+        assert audio.startswith(b"RIFF") and lang == "en"
+        return "Who has a delivery tomorrow?"
+
+    monkeypatch.setattr("app.alternative.recognize", recognize)
+    save(sample(delivery=today() + timedelta(days=1)))
+    with api.websocket_connect(
+        "/api/assistant", headers={"origin": "http://localhost:5173"}
+    ) as ws:
+        assert ws.receive_json()["ready"]
+        ws.send_bytes(bytes(16000))
+        response = {}
+        while not response.get("done"):
+            response.update(ws.receive_json())
+        assert response["count"] == 1
+        assert "Nanda" in response["assistant"]
+
+
 @pytest.mark.parametrize(
     "lang,command,yes",
     [

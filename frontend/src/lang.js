@@ -96,6 +96,8 @@ const resources = Object.fromEntries(
 );
 Object.assign(resources.en.translation, {
   typing: "Type a command",
+  localError:
+    "Local recognition failed. Type below or check the Whisper installation.",
   commandExample:
     "Try “New order for Nanda, one shirt, chest 38 inches, total 900, advance 200, delivery tomorrow”",
   voiceUnavailable:

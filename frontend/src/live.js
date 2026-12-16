@@ -1,7 +1,8 @@
 import { browserSpeech, detector } from "./speech";
 export function start(lang, update) {
   let browser,
-    sarvam = false,
+    segmented = false,
+    local = false,
     waiting = false;
   const vad = detector((audio) => {
     waiting = true;
@@ -32,6 +33,7 @@ export function start(lang, update) {
     if (closed) return;
     closed = true;
     browser?.stop();
+    if (segmented) window.speechSynthesis?.cancel();
     clear();
     stream?.getTracks().forEach((t) => t.stop());
     node?.disconnect();
@@ -45,32 +47,39 @@ export function start(lang, update) {
       const health = await fetch("/api/health").then((r) => r.json());
       if (closed) return;
       if (!health.voice) return stop("key");
-      sarvam = health.provider === "sarvam";
+      local = health.provider === "whisper";
+      segmented = local || health.provider === "sarvam";
+      if (segmented) update({ browser: true });
       if (health.provider === "browser") {
         browser = browserSpeech(lang, update, send);
         update({ browser: true });
       } else {
         ctx = new AudioContext({ sampleRate: 16000 });
         await ctx.resume();
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            channelCount: 1,
-            echoCancellation: true,
-            noiseSuppression: true,
-          },
-        });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              channelCount: 1,
+              echoCancellation: true,
+              noiseSuppression: true,
+            },
+          });
+        } catch (error) {
+          if (!segmented) throw error;
+          update({ speechError: "permission", state: "typing" });
+        }
         if (closed) {
-          stream.getTracks().forEach((t) => t.stop());
+          stream?.getTracks().forEach((t) => t.stop());
           return;
         }
-        await ctx.audioWorklet.addModule("/pcm.js");
+        if (stream) await ctx.audioWorklet.addModule("/pcm.js");
         if (closed) return;
-        node = new AudioWorkletNode(ctx, "pcm");
+        if (stream) node = new AudioWorkletNode(ctx, "pcm");
       }
       socket = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
           location.host +
-          (browser || sarvam ? "/api/assistant?lang=" : "/api/live?lang=") +
+          (browser || segmented ? "/api/assistant?lang=" : "/api/live?lang=") +
           lang,
       );
       socket.binaryType = "arraybuffer";
@@ -87,17 +96,30 @@ export function start(lang, update) {
             if (event.assistant) browser.speak(event.assistant);
             return;
           }
-          if (event.synthesize && window.speechSynthesis) {
-            const u = new SpeechSynthesisUtterance(event.synthesize);
+          if (
+            (event.synthesize || (local && event.assistant)) &&
+            window.speechSynthesis
+          ) {
+            const u = new SpeechSynthesisUtterance(
+              event.synthesize || event.assistant,
+            );
             u.lang = lang + "-IN";
+            update({ state: "speaking" });
+            u.onend = u.onerror = () => {
+              if (!closed) update({ state: stream ? "listening" : "typing" });
+            };
             window.speechSynthesis.speak(u);
           }
           if (event.ready) {
+            if (!stream) {
+              update({ state: "typing" });
+              return;
+            }
             ctx.createMediaStreamSource(stream).connect(node);
             node.connect(ctx.destination);
             node.port.onmessage = (e) => {
               if (!muted && socket.readyState === 1) {
-                if (!sarvam) socket.send(e.data);
+                if (!segmented) socket.send(e.data);
                 else if (
                   !waiting &&
                   !playing.size &&
@@ -113,7 +135,8 @@ export function start(lang, update) {
             update({ state: "listening" });
           }
           if (event.done) waiting = false;
-          if (event.done && !playing.size) update({ state: "listening" });
+          if (event.done && !playing.size && !window.speechSynthesis?.speaking)
+            update({ state: stream ? "listening" : "typing" });
           update(event);
           return;
         }

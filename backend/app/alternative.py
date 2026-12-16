@@ -11,6 +11,7 @@ from sarvamai import AsyncSarvamAI
 
 from .commands import NO, YES, Commands, clean
 from .database import Conversation, Session, now, voice_setting
+from .offline import recognize
 from .voice import Agent, config, tools
 
 
@@ -119,7 +120,8 @@ class Sarvam:
 
 async def conversation(ws, lang):
     await ws.accept()
-    cloud = provider() == "sarvam"
+    mode = provider()
+    cloud = mode == "sarvam"
     key = voice_setting("SARVAM_API_KEY")
     if cloud and not key:
         await ws.send_json({"fatal": "sarvamKey"})
@@ -153,6 +155,15 @@ async def conversation(ws, lang):
                 if msg.get("bytes") and remote:
                     await ws.send_json({"working": True})
                     text = await remote.transcribe(msg["bytes"][:960000])
+                elif msg.get("bytes") and mode == "whisper":
+                    await ws.send_json({"working": True})
+                    try:
+                        text = await asyncio.to_thread(
+                            recognize, wav(msg["bytes"][:960000]), lang
+                        )
+                    except Exception:
+                        await ws.send_json({"speechError": "localError", "done": True})
+                        continue
                 if text:
                     await ws.send_json({"user": text})
                 await ws.send_json({"working": True})
