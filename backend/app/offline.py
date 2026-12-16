@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Lock
 
 from .database import Customer, Session, voice_setting
+from .dictation import usable
 
 CACHE = Path(os.getenv("LOCALAPPDATA", Path.home() / ".cache")) / "Darzi"
 TURBO = CACHE / "whisper-turbo"
@@ -84,20 +85,31 @@ def decode(samples, lang, detect):
     model = load()
     if detect and len(samples) >= 24000:
         lang = detect_language(model, samples, lang)
-    segments, _ = model.transcribe(
-        samples,
-        language=lang,
-        task="transcribe",
-        beam_size=5,
-        condition_on_previous_text=False,
-        temperature=0,
-        initial_prompt=prompt_for(lang) if len(samples) >= 32000 else None,
-    )
-    return " ".join(
-        s.text.strip()
-        for s in segments
-        if s.no_speech_prob < 0.75 and s.avg_logprob > -1.2
-    ).strip()
+    # Decode the same audio once more without vocabulary hints if the
+    # first pass loops or emits a broken Unicode sequence. Never concatenate
+    # partial segments around a failed middle segment.
+    for retry in (False, True):
+        segments, _ = model.transcribe(
+            samples,
+            language=lang,
+            task="transcribe",
+            beam_size=1 if retry else 5,
+            condition_on_previous_text=False,
+            temperature=0,
+            no_repeat_ngram_size=6 if retry else 0,
+            initial_prompt=prompt_for(lang)
+            if not retry and len(samples) >= 32000
+            else None,
+        )
+        parts = list(segments)
+        if not parts or all(s.no_speech_prob >= 0.75 for s in parts):
+            return ""
+        if any(s.avg_logprob <= -1.2 or s.compression_ratio > 2.4 for s in parts):
+            continue
+        text = " ".join(s.text.strip() for s in parts).strip()
+        if usable(text, lang):
+            return text
+    return ""
 
 
 def recognize(audio, lang, detect=True):

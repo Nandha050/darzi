@@ -125,10 +125,14 @@ async def conversation(ws, lang, speech="auto"):
                 else None
             )
             agent = local
+
             async def fallback(exc):
                 nonlocal remote, mode
                 if not available or getattr(exc, "status_code", None) not in (
-                    401, 402, 403, 429
+                    401,
+                    402,
+                    403,
+                    429,
                 ):
                     return False
                 remote = None
@@ -150,6 +154,7 @@ async def conversation(ws, lang, speech="auto"):
                     greeting = None
             await ws.send_json({"ready": True, "greeting": greeting, "language": lang})
             paused = False
+            missed = False
             while True:
                 msg = await asyncio.wait_for(ws.receive(), 150)
                 if msg["type"] == "websocket.disconnect":
@@ -177,6 +182,7 @@ async def conversation(ws, lang, speech="auto"):
                         elif getattr(exc, "status_code", None) in (401, 402, 403, 429):
                             raise
                         else:
+                            missed = True
                             await ws.send_json({"speechError": "unclear"})
                             continue
                 if msg.get("bytes") and mode == "whisper":
@@ -188,15 +194,34 @@ async def conversation(ws, lang, speech="auto"):
                             speech == "auto",
                         )
                     except Exception:
+                        missed = True
                         await ws.send_json({"speechError": "localError", "done": True})
                         continue
                 if msg.get("bytes") or data.get("fragment"):
                     if not usable(text, speech):
-                        if END.search(text) and recording.parts:
-                            text = "over"
-                        else:
-                            await ws.send_json({"speechError": "unclear"})
-                            continue
+                        missed = True
+                        await ws.send_json({"speechError": "unclear"})
+                        continue
+                if data.get("text") or data.get("cancel") or data.get("token"):
+                    missed = False
+                if missed and (data.get("finish") or END.search(text)):
+                    # Require review instead of acting on an incomplete turn.
+                    if text and END.search(text):
+                        prefix = END.sub("", text).strip()
+                        if prefix:
+                            recording.parts.append(prefix)
+                    paused = True
+                    missed = False
+                    await ws.send_json(
+                        {
+                            "dictation": recording.transcript,
+                            "paused": True,
+                            "speechError": "incomplete",
+                            "done": True,
+                        }
+                    )
+                    recording.parts.clear()
+                    continue
                 if data.get("finish") and not recording.parts:
                     paused = True
                     await ws.send_json(

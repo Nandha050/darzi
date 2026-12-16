@@ -44,6 +44,10 @@ def usable(text, speech):
         "tenglish": "en te",
         "hinglish": "en hi",
     }.get(speech, "en")
+    # Indic syllables contain multiple code points and may loop inside a
+    # single word. A UTF-8 replacement character means decoding lost text.
+    if "\ufffd" in text or re.search(r"([^\d\s]{1,16})\1{5,}", text):
+        return False
     words = text.casefold().split()
     for c in text:
         if c.isalpha():
@@ -66,7 +70,7 @@ def usable(text, speech):
                 and group * 4 == words[i : i + 4 * width]
             ):
                 return False
-    return bool(words) and not re.search(r"([^\d\s])\1{5,}", text)
+    return bool(words)
 
 
 class Dictation:

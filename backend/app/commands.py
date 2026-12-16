@@ -14,7 +14,7 @@ KINDS = {
     "salwar": "salwar|సల్వార్|सलवार",
 }
 FIELDS = {
-    "chest": "chest|ఛాతీ|చాతి|ఛాతి|చెస్ట్|छाती",
+    "chest": "chest|ఛాతీ|చాతీ|చాతి|ఛాతి|చెస్ట్|छाती",
     "length": "length|పొడవు|लंबाई",
     "waist": "waist|నడుము|कमर",
     "shoulder": "shoulders?|భుజం|कंधा",
@@ -82,7 +82,7 @@ TE_NUMBERS.update(
         for n, word in enumerate("ఇరవై ముప్పై నలభై యాభై అరవై డెబ్బై ఎనభై తొంభై".split(), 2)
     }
 )
-TE_NUMBERS.update({"ముప్పయ": 30, "ఎనమిది": 8})
+TE_NUMBERS.update({"ముప్పయ": 30, "ఎనమిది": 8, "తోమిది": 9})
 TE_DIGIT = "|".join(TE_NUMBERS)
 TE_AMOUNT = re.compile(
     rf"(?<![ఀ-౿])(?:(?P<hundreds>{TE_DIGIT})\s+వంద(?:లు|ల|వు|వ)?|"

@@ -129,7 +129,7 @@ function App() {
       mute(false);
     }
     if (e.fallback) setSpeechError("localFallback");
-    if (e.dictation) setSpeechError("");
+    if (e.dictation || e.user) setSpeechError("");
     if (e.dictation !== undefined) setDictation(e.dictation);
     if (e.browser) setBrowser(true);
     if (e.interim !== undefined) setInterim(e.interim);
@@ -561,6 +561,11 @@ function App() {
                 {(dictation || interim) && (
                   <div className="box">
                     {dictation} {interim}
+                    {speechError === "incomplete" && correction === null && (
+                      <button className="underline ml-2" onClick={() => correct(dictation)}>
+                        {t("Edit transcript")}
+                      </button>
+                    )}
                   </div>
                 )}
                 <form

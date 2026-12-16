@@ -6,6 +6,7 @@ Auto detect|ఆటో|स्वतः पहचानें
 Speak again|మళ్లీ మాట్లాడండి|फिर बोलें
 Mic off|మైక్ ఆఫ్|माइक बंद
 pausedHint|మళ్లీ మాట్లాడటానికి మైక్ నొక్కండి.|फिर बोलने के लिए माइक दबाएँ।
+incomplete|కొన్ని మాటలు స్పష్టంగా వినిపించలేదు. వచనాన్ని సరిచేయండి లేదా మళ్లీ చెప్పండి.|कुछ शब्द साफ़ नहीं सुनाई दिए। लिखे शब्द सुधारें या फिर से बोलें।
 unclear|స్పష్టంగా వినిపించలేదు. మళ్లీ చెప్పండి.|साफ़ सुनाई नहीं दिया। दोबारा बोलें।
 Original transcript|అసలు సంభాషణ|मूल बातचीत
 chest|ఛాతీ|छाती
@@ -114,6 +115,7 @@ const resources = Object.fromEntries(
 Object.assign(resources.en.translation, {
   pausedHint:
     "The mic is off. Tap Speak again for a correction, confirmation or another question.",
+  incomplete: "I missed part of that. Edit the transcript or tap Speak again to repeat the full request.",
   unclear:
     "I couldn’t hear that clearly. Try again or select your speech language.",
   listeningHint:

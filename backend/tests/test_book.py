@@ -390,9 +390,8 @@ def test_finish_releases_mic_and_rejects_queued_noise(monkeypatch):
         ws.send_json({"fragment": "Who has a delivery tomorrow?"})
         assert ws.receive_json()["dictation"]
         ws.send_json({"finish": True})
-        assert ws.receive_json()["paused"]
-        while not ws.receive_json().get("done"):
-            pass
+        event = ws.receive_json()
+        assert event["paused"] and event["done"] and event["speechError"] == "incomplete"
         ws.send_json({"fragment": "background speech"})
         ws.send_json({"resume": True})
         ws.send_json({"fragment": "Ravi"})
@@ -679,3 +678,54 @@ def test_unknown_measurement_query_does_not_start_order():
     agent = Tailor("en", None)
     data, _ = asyncio.run(agent.respond("Psi measurements I view"))
     assert data == {"matches": []} and not agent.draft
+
+
+def test_whisper_retries_syllable_loops_without_prompt(monkeypatch):
+    from types import SimpleNamespace
+    from app.offline import decode
+    from app.dictation import usable
+
+    assert not usable("రవి కుమార్" + "లా" * 24, "te")
+    assert not usable("రవికి బాకీ �", "te")
+    assert usable("రవి కుమార్ 0000000004", "te")
+    calls = []
+
+    def transcribe(samples, **options):
+        calls.append(options)
+        text = "లా" * 20 if len(calls) == 1 else "రవికి బాకీ ఎంత?"
+        return [
+            SimpleNamespace(
+                text=text, no_speech_prob=0.1, avg_logprob=-0.3, compression_ratio=1.3
+            )
+        ], None
+
+    monkeypatch.setattr(
+        "app.offline.load", lambda: SimpleNamespace(transcribe=transcribe)
+    )
+    assert decode(range(40000), "te", False) == "రవికి బాకీ ఎంత?"
+    assert calls[0]["initial_prompt"] and calls[1]["initial_prompt"] is None
+
+
+def test_missing_audio_cannot_submit_partial_order(monkeypatch):
+    monkeypatch.setenv("VOICE_PROVIDER", "browser")
+    with api.websocket_connect(
+        "/api/assistant", headers={"origin": "http://localhost:5173"}
+    ) as ws:
+        assert ws.receive_json()["ready"]
+        ws.send_json({"fragment": "new order for Ravi"})
+        assert ws.receive_json()["dictation"]
+        ws.send_json({"fragment": "లా" * 30})
+        assert ws.receive_json()["speechError"] == "unclear"
+        ws.send_json({"fragment": "total 900 over"})
+        review = ws.receive_json()
+        assert review["paused"] and review["speechError"] == "incomplete"
+        assert review["dictation"] == "new order for Ravi total 900"
+        ws.send_json({"resume": True})
+        ws.send_json({"fragment": "Sai"})
+        assert ws.receive_json() == {"dictation": "Sai"}
+
+
+def test_fast_telugu_amount_recognition():
+    from app.commands import clean
+
+    assert clean("మొత్తం తోమిది వందవు. అడ్వాన్స్ రెండు వందలు") == "మొత్తం 900. అడ్వాన్స్ 200"
