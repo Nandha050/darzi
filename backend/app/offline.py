@@ -26,7 +26,7 @@ def load():
     )
 
 
-def recognize(audio, lang):
+def recognize(audio, lang, detect=True):
     import numpy as np
 
     with wave.open(io.BytesIO(audio), "rb") as f:
@@ -39,7 +39,7 @@ def recognize(audio, lang):
     with lock:
         # Short acknowledgements and code-switches are ambiguous. Use the
         # established language unless a longer segment gives a confident signal.
-        if len(samples) >= 32000:
+        if detect and len(samples) >= 32000:
             detected, confidence, _ = load().detect_language(audio=samples)
             if detected in {"en", "hi", "te"} and confidence >= 0.6:
                 lang = detected

@@ -55,6 +55,8 @@ function App() {
     [q, search] = useState(""),
     [matches, setMatches] = useState([]);
   const [detail, show] = useState(null),
+    [paused, setPaused] = useState(false),
+    [speech, setSpeech] = useState(localStorage.darziSpeech || "auto"),
     [browser, setBrowser] = useState(false),
     [interim, setInterim] = useState(""),
     [dictation, setDictation] = useState(""),
@@ -122,10 +124,15 @@ function App() {
     display(null);
   }
   function receive(e) {
+    if (e.paused !== undefined) {
+      setPaused(e.paused);
+      mute(false);
+    }
+    if (e.dictation) setSpeechError("");
     if (e.dictation !== undefined) setDictation(e.dictation);
     if (e.browser) setBrowser(true);
     if (e.interim !== undefined) setInterim(e.interim);
-    if (e.speechError) setSpeechError(e.speechError);
+    if (e.speechError !== undefined) setSpeechError(e.speechError);
     if (e.state) phase(e.state);
     if (e.state === "idle") {
       preview(null);
@@ -166,6 +173,7 @@ function App() {
     }
   }
   function begin() {
+    setPaused(false);
     correct(null);
     setDictation("");
     setBrowser(false);
@@ -173,7 +181,7 @@ function App() {
     setInterim("");
     navigate("Home");
     transcript([]);
-    live.current = start(i18n.language, receive);
+    live.current = start(i18n.language, receive, speech);
   }
   async function review(data) {
     try {
@@ -438,9 +446,35 @@ function App() {
           <section className="hero">
             <div className="intro">
               <div className="eyebrow">SPEAK. SAVE. RETRIEVE.</div>
+              {!active && (
+                <label className="voice-language">
+                  {t("Speech")}{" "}
+                  <select
+                    aria-label={t("Speech")}
+                    value={speech}
+                    onChange={(e) => {
+                      localStorage.darziSpeech = e.target.value;
+                      setSpeech(e.target.value);
+                    }}
+                  >
+                    <option value="auto">{t("Auto detect")}</option>
+                    <option value="tenglish">Tenglish</option>
+                    <option value="te">తెలుగు</option>
+                    <option value="en">English</option>
+                    <option value="hinglish">Hinglish</option>
+                    <option value="hi">हिन्दी</option>
+                  </select>
+                </label>
+              )}
               <h1>
                 {active
-                  ? t(muted ? "Mute" : state)
+                  ? t(
+                      paused && state !== "working" && state !== "speaking"
+                        ? "Mic off"
+                        : muted
+                          ? "Mute"
+                          : state,
+                    )
                   : t("Speak to manage your orders.")}
               </h1>
               {!active ? (
@@ -450,15 +484,17 @@ function App() {
                 </div>
               ) : (
                 <div className="flex gap-5">
-                  <button
-                    onClick={() => {
-                      mute(!muted);
-                      live.current.mute(!muted);
-                    }}
-                  >
-                    {muted ? <Mic /> : <MicOff />}
-                    {t(muted ? "Unmute" : "Mute")}
-                  </button>
+                  {!paused && (
+                    <button
+                      onClick={() => {
+                        mute(!muted);
+                        live.current.mute(!muted);
+                      }}
+                    >
+                      {muted ? <Mic /> : <MicOff />}
+                      {t(muted ? "Unmute" : "Mute")}
+                    </button>
+                  )}
                   <button onClick={() => live.current.stop()}>
                     <PhoneOff />
                     {t("End")}
@@ -469,7 +505,13 @@ function App() {
             <div className="voice">
               <button
                 aria-label={t(
-                  active ? (browser ? "Finish" : "End") : "Start speaking",
+                  active
+                    ? browser
+                      ? paused
+                        ? "Speak again"
+                        : "Finish"
+                      : "End"
+                    : "Start speaking",
                 )}
                 disabled={
                   active && browser && ["working", "connecting"].includes(state)
@@ -478,16 +520,26 @@ function App() {
                   active
                     ? () =>
                         browser
-                          ? live.current.send({ finish: true })
+                          ? paused
+                            ? live.current.resume()
+                            : live.current.send({ finish: true })
                           : live.current.stop()
                     : begin
                 }
-                className={"mic " + (active ? "on" : "")}
+                className={"mic " + (active && !paused ? "on" : "")}
               >
                 {muted ? <MicOff /> : <Mic />}
               </button>
               <b>
-                {t(active ? (browser ? "Finish" : "End") : "Start speaking")}
+                {t(
+                  active
+                    ? browser
+                      ? paused
+                        ? "Speak again"
+                        : "Finish"
+                      : "End"
+                    : "Start speaking",
+                )}
               </b>
             </div>
             <img src="/machine.svg" alt="" />
@@ -498,7 +550,7 @@ function App() {
             {browser && (
               <>
                 {speechError && <p className="notice">{t(speechError)}</p>}
-                <b>{t("listeningHint")}</b>
+                <b>{t(paused ? "pausedHint" : "listeningHint")}</b>
                 {(dictation || interim) && (
                   <div className="box">
                     {dictation} {interim}

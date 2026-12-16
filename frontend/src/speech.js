@@ -142,7 +142,7 @@ export function detector(send) {
     } else quiet++;
     if (voiced < 3 && frames.length > 9) frames.shift();
     if (quiet > 8 && voiced < 3) voiced = 0;
-    if (voiced >= 3 && (quiet >= 30 || frames.length >= 740)) {
+    if (voiced >= 3 && (quiet >= 21 || frames.length >= 740)) {
       flush();
     }
   }

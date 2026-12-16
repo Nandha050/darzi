@@ -11,10 +11,11 @@ from sarvamai import AsyncSarvamAI
 
 from .commands import NO, YES, clean
 from .database import Conversation, Session, now, voice_setting
-from .dictation import START, Dictation
+from .dictation import END, START, Dictation, usable, romanize
 from .offline import recognize
-from .understand import Tailor, language
-from .voice import Agent, config, tools
+from .understand import Intent, Tailor, extraction_prompt, language
+
+greetings = {}
 
 
 def provider():
@@ -32,39 +33,25 @@ def wav(pcm):
 
 
 class Sarvam:
-    def __init__(self, client, lang, sid):
+    def __init__(self, client, lang, speech="auto"):
         self.client = client
         self.lang = lang + "-IN"
-        self.agent = Agent(sid)
-        self.history = [
-            dict(
-                role="system",
-                content=config(lang).system_instruction
-                + " You cannot commit changes. The server handles yes/no and buttons. Use only one prepare per turn. After a preview ask for confirmation and stop.",
-            )
-        ]
-        self.functions = []
-        for spec in tools:
-            if spec["name"] == "confirm":
-                continue
-            params = spec["parameters"]
-            props = {k: dict(v, type="string") for k, v in params["properties"].items()}
-            self.functions.append(
-                dict(
-                    type="function",
-                    function=dict(
-                        spec, parameters=dict(params, type="object", properties=props)
-                    ),
-                )
-            )
+        self.speech = speech or "auto"
+        self.detected = None
 
     async def transcribe(self, pcm):
+        code = {"tenglish": "te", "hinglish": "hi"}.get(self.speech, self.speech)
         result = await self.client.speech_to_text.transcribe(
             file=("speech.wav", wav(pcm), "audio/wav"),
             model="saaras:v4",
-            language_code=self.lang,
-            mode="transcribe",
+            language_code="unknown" if code == "auto" else code + "-IN",
+            mode="codemix",
         )
+        detected = (result.language_code or "").split("-")[0]
+        if code != "auto":
+            self.detected = code
+        elif detected in ("en", "hi", "te") and len(result.transcript.split()) >= 3:
+            self.detected = detected
         return result.transcript.strip()
 
     async def speak(self, text):
@@ -79,48 +66,31 @@ class Sarvam:
         with wave.open(io.BytesIO(base64.b64decode(response.audios[0])), "rb") as f:
             return f.readframes(f.getnframes())
 
-    async def ask(self, text, ws):
-        self.agent.current = None
-        self.history.append(dict(role="user", content=text))
-        for _ in range(6):
-            response = await self.client.chat.completions(
-                model="sarvam-105b-conversations",
-                messages=self.history,
-                tools=self.functions,
-                temperature=0.1,
-            )
-            message = response.choices[0].message
-            self.history.append(message.model_dump(exclude_none=True))
-            if not message.tool_calls:
-                return message.content
-            for call in message.tool_calls:
-                name = call.function.name
-                if name not in {
-                    "search",
-                    "read_book",
-                    "prepare",
-                    "cancel",
-                    "show_draft",
-                }:
-                    raise ValueError("Invalid tool")
-                result = self.agent.call(
-                    name, json.loads(call.function.arguments or "{}")
-                )
-                await ws.send_json(result)
-                self.history.append(
-                    dict(
-                        role="tool",
-                        tool_call_id=call.id,
-                        content=json.dumps(
-                            {k: v for k, v in result.items() if k != "token"},
-                            ensure_ascii=False,
-                        ),
-                    )
-                )
-        raise ValueError("Too many tool calls")
+    async def extract(self, text, context, lang):
+        prompt = (
+            extraction_prompt(lang)
+            + " Return only valid JSON. Convert Telugu, Hindi and romanized number words to numbers. Preserve explicit names across turns. Remove Telugu dative suffixes (Raviki means Ravi, రవికి means రవి). Keep measurements canonical, e.g. chaathi is chest. Normalize relative delivery dates as today or tomorrow or ISO YYYY-MM-DD. Do not return fields outside this schema: "
+            + json.dumps(Intent.model_json_schema(), ensure_ascii=False)
+        )
+        result = await self.client.chat.completions(
+            model="sarvam-105b-conversations",
+            temperature=0.1,
+            response_format={"type": "json_object"},
+            messages=[
+                dict(role="system", content=prompt),
+                dict(
+                    role="user",
+                    content=json.dumps(
+                        dict(unfinished_order=context, utterance=text),
+                        ensure_ascii=False,
+                    ),
+                ),
+            ],
+        )
+        return Intent.model_validate_json(result.choices[0].message.content)
 
 
-async def conversation(ws, lang):
+async def conversation(ws, lang, speech="auto"):
     await ws.accept()
     mode = provider()
     cloud = mode == "sarvam"
@@ -134,7 +104,10 @@ async def conversation(ws, lang):
         db.add(row)
         db.flush()
         sid = row.id
+    locked = {"tenglish": "te", "hinglish": "hi", "auto": None}.get(speech, speech)
+    lang = locked or lang
     local = Tailor(lang, sid)
+    local.locked_language = locked
     recording = Dictation()
     try:
         async with httpx.AsyncClient(timeout=35) as http:
@@ -142,20 +115,37 @@ async def conversation(ws, lang):
                 Sarvam(
                     AsyncSarvamAI(api_subscription_key=key, httpx_client=http),
                     lang,
-                    sid,
+                    speech,
                 )
                 if cloud
                 else None
             )
-            agent = remote.agent if remote else local
-            await ws.send_json(
-                {"ready": True, "greeting": START[lang], "language": lang}
-            )
+            agent = local
+            if remote:
+                local.extractor = remote.extract
+            greeting = START[lang]
+            if remote and lang != "en":
+                with suppress(Exception):
+                    if lang not in greetings:
+                        greetings[lang] = await asyncio.wait_for(
+                            remote.speak(greeting), 5
+                        )
+                    await ws.send_bytes(greetings[lang])
+                    greeting = None
+            await ws.send_json({"ready": True, "greeting": greeting, "language": lang})
+            paused = False
             while True:
                 msg = await asyncio.wait_for(ws.receive(), 150)
                 if msg["type"] == "websocket.disconnect":
                     break
                 data = json.loads(msg.get("text") or "{}")
+                if data.get("resume"):
+                    paused = False
+                    continue
+                if paused and (
+                    msg.get("bytes") or "fragment" in data or data.get("finish")
+                ):
+                    continue
                 if data.get("replace"):
                     agent.current = None
                     local.unfinished = ""
@@ -163,17 +153,48 @@ async def conversation(ws, lang):
                     recording.parts.clear()
                 text = str(data.get("text", data.get("fragment", ""))).strip()[:6000]
                 if msg.get("bytes") and remote:
-                    text = await remote.transcribe(msg["bytes"][:960000])
+                    try:
+                        text = await remote.transcribe(msg["bytes"][:960000])
+                    except Exception as exc:
+                        if getattr(exc, "status_code", None) in (401, 402, 403, 429):
+                            raise
+                        await ws.send_json({"speechError": "unclear"})
+                        continue
                 elif msg.get("bytes") and mode == "whisper":
                     try:
                         text = await asyncio.to_thread(
-                            recognize, wav(msg["bytes"][:960000]), local.lang
+                            recognize,
+                            wav(msg["bytes"][:960000]),
+                            local.lang,
+                            speech == "auto",
                         )
                     except Exception:
                         await ws.send_json({"speechError": "localError", "done": True})
                         continue
+                if msg.get("bytes") or data.get("fragment"):
+                    # Detect a spoken end marker before romanizing the script.
+                    end = END.search(text)
+                    if end:
+                        text = text[: end.start()]
+                    text = romanize(text, speech)
+                    if end:
+                        text = text.strip() + " over"
+                    if not usable(text, speech):
+                        if END.search(text) and recording.parts:
+                            text = "over"
+                        else:
+                            await ws.send_json({"speechError": "unclear"})
+                            continue
                 if data.get("finish") and not recording.parts:
-                    await ws.send_json({"done": True, "empty": True})
+                    paused = True
+                    await ws.send_json(
+                        {
+                            "done": True,
+                            "empty": True,
+                            "paused": True,
+                            "speechError": "unclear",
+                        }
+                    )
                     continue
                 if data.get("token") or data.get("cancel"):
                     recording.parts.clear()
@@ -186,9 +207,12 @@ async def conversation(ws, lang):
                     if text is None:
                         await ws.send_json({"dictation": recording.transcript})
                         continue
-                await ws.send_json({"dictation": ""})
+                paused = True
+                await ws.send_json({"dictation": "", "paused": True})
                 if text:
-                    local.lang = language(text, local.lang)
+                    local.lang = local.locked_language or language(
+                        text, (remote.detected if remote else None) or local.lang
+                    )
                     await ws.send_json({"user": text})
                 await ws.send_json({"working": True})
                 result = {}
@@ -203,22 +227,10 @@ async def conversation(ws, lang):
                         )
                         if not token:
                             result, answer = local.handle("yes")
-                        elif remote:
-                            result = agent.confirm(token)
-                            answer = (
-                                local.tr(
-                                    "Saved. Balance", "నమోదైంది. బాకీ", "सहेजा गया। बकाया"
-                                )
-                                + " ₹"
-                                + result["saved"]["balance"]
-                            )
                         else:
                             result, answer = local.decision(token)
                     elif not text:
                         answer = local.tr("Please repeat", "మళ్లీ చెప్పండి", "फिर से कहें")
-                    elif remote:
-                        remote.lang = local.lang + "-IN"
-                        answer = await remote.ask(text, ws)
                     else:
                         result, answer = await local.respond(text)
                 except (ValueError, KeyError, TypeError) as exc:
@@ -233,16 +245,9 @@ async def conversation(ws, lang):
                     result = {"error": answer}
                 if result:
                     await ws.send_json(result)
-                    if remote:
-                        remote.history.append(
-                            dict(
-                                role="user",
-                                content="Button/confirmation result: "
-                                + json.dumps(result),
-                            )
-                        )
                 await ws.send_json({"assistant": answer, "language": local.lang})
                 if remote and answer:
+                    remote.lang = local.lang + "-IN"
                     try:
                         await ws.send_bytes(await remote.speak(answer))
                     except Exception:

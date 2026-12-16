@@ -1,6 +1,12 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 const rows = `Home|హోమ్|होम
+Speech|మాట్లాడే భాష|बोलने की भाषा
+Auto detect|ఆటో|स्वतः पहचानें
+Speak again|మళ్లీ మాట్లాడండి|फिर बोलें
+Mic off|మైక్ ఆఫ్|माइक बंद
+pausedHint|మళ్లీ మాట్లాడటానికి మైక్ నొక్కండి.|फिर बोलने के लिए माइक दबाएँ।
+unclear|స్పష్టంగా వినిపించలేదు. మళ్లీ చెప్పండి.|साफ़ सुनाई नहीं दिया। दोबारा बोलें।
 Edit transcript|మాటలు సరిచేయండి|बोले हुए शब्द सुधारें
 Finish|పూర్తి|पूरा करें
 listeningHint|మీకు నచ్చిన క్రమంలో చెప్పండి లేదా ప్రశ్న అడగండి. చివర్లో “ఆపు” లేదా “ఓవర్” అనండి.|किसी भी क्रम में बताएँ या सवाल पूछें। अंत में “स्टॉप” या “ओवर” कहें।
@@ -98,6 +104,10 @@ const resources = Object.fromEntries(
   ]),
 );
 Object.assign(resources.en.translation, {
+  pausedHint:
+    "The mic is off. Tap Speak again for a correction, confirmation or another question.",
+  unclear:
+    "I couldn’t hear that clearly. Try again or select your speech language.",
   listeningHint:
     "Tell me the details in any order or ask a question. Say “stop” or “over” when you’re done.",
   typing: "Type a command",

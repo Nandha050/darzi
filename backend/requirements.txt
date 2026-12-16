@@ -9,3 +9,4 @@ google-genai
 pytest
 httpx
 sarvamai==0.1.50
+indic-transliteration==2.3.117

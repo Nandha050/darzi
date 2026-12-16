@@ -1,7 +1,10 @@
 import { browserSpeech, detector } from "./speech";
-export function start(lang, update) {
+export function start(lang, update, speech = "auto") {
+  if (speech !== "auto")
+    lang = { tenglish: "te", hinglish: "hi" }[speech] || speech;
   let browser,
     segmented = false,
+    paused = false,
     local = false,
     waiting = false;
   const vad = detector((audio) => {
@@ -16,6 +19,7 @@ export function start(lang, update) {
     if (data.finish) {
       browser?.flush();
       vad.flush();
+      release();
     }
     browser?.wait();
     waiting = true;
@@ -30,6 +34,59 @@ export function start(lang, update) {
     closed = false,
     muted = false;
   const playing = new Set();
+  const constraints = {
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+  };
+  let source;
+  function release() {
+    paused = true;
+    vad.reset();
+    source?.disconnect();
+    stream?.getTracks().forEach((t) => t.stop());
+    browser?.mute(true);
+    update({ paused: true });
+  }
+  async function resume() {
+    if (!paused || closed || waiting) return;
+    try {
+      clear();
+      window.speechSynthesis?.cancel();
+      if (!browser) {
+        const fresh = await navigator.mediaDevices.getUserMedia(constraints);
+        if (closed) {
+          fresh.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = fresh;
+        if (!node) {
+          await ctx.audioWorklet.addModule("/pcm.js");
+          node = new AudioWorkletNode(ctx, "pcm");
+          attach();
+        } else {
+          source = ctx.createMediaStreamSource(stream);
+          source.connect(node);
+        }
+      }
+      muted = false;
+      paused = false;
+      socket.send(JSON.stringify({ resume: true }));
+      browser?.mute(false);
+      update({ paused: false, state: "listening", speechError: "" });
+    } catch {
+      update({ speechError: "permission", state: "typing" });
+    }
+  }
+  function attach() {
+    source = ctx.createMediaStreamSource(stream);
+    source.connect(node);
+    node.connect(ctx.destination);
+    node.port.onmessage = ({ data }) => {
+      if (muted || paused || closed || socket.readyState !== 1) return;
+      if (!segmented) socket.send(data);
+      else if (!waiting && !playing.size && !window.speechSynthesis?.speaking)
+        vad.push(data);
+    };
+  }
   function clear() {
     for (const s of playing) s.stop();
     playing.clear();
@@ -63,13 +120,7 @@ export function start(lang, update) {
         ctx = new AudioContext({ sampleRate: 16000 });
         await ctx.resume();
         try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              channelCount: 1,
-              echoCancellation: true,
-              noiseSuppression: true,
-            },
-          });
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
         } catch (error) {
           if (!segmented) throw error;
           update({ speechError: "permission", state: "typing" });
@@ -86,7 +137,8 @@ export function start(lang, update) {
         (location.protocol === "https:" ? "wss://" : "ws://") +
           location.host +
           (browser || segmented ? "/api/assistant?lang=" : "/api/live?lang=") +
-          lang,
+          lang +
+          (browser || segmented ? "&speech=" + speech : ""),
       );
       socket.binaryType = "arraybuffer";
       socket.onclose = () => stop("connection");
@@ -96,7 +148,12 @@ export function start(lang, update) {
         if (typeof data === "string") {
           const event = JSON.parse(data);
           if (event.fatal) return stop(event.fatal);
+          if (event.paused) release();
           if (browser) {
+            if (event.done) {
+              waiting = false;
+              update({ state: "listening" });
+            }
             if (event.empty) browser.speak("");
             if (event.ready) browser.speak(event.greeting, event.language);
             if (event.working) browser.wait();
@@ -136,20 +193,8 @@ export function start(lang, update) {
               update({ state: "typing" });
               return;
             }
-            ctx.createMediaStreamSource(stream).connect(node);
-            node.connect(ctx.destination);
-            node.port.onmessage = (e) => {
-              if (!muted && socket.readyState === 1) {
-                if (!segmented) socket.send(e.data);
-                else if (
-                  !waiting &&
-                  !playing.size &&
-                  !window.speechSynthesis?.speaking
-                )
-                  vad.push(e.data);
-              }
-            };
-            if (!event.greeting || !window.speechSynthesis)
+            attach();
+            if (!playing.size && (!event.greeting || !window.speechSynthesis))
               update({ state: "listening" });
           }
           if (event.interrupt) {
@@ -193,6 +238,7 @@ export function start(lang, update) {
   }
   run();
   return {
+    resume,
     stop: () => stop(),
     mute(value) {
       muted = value;

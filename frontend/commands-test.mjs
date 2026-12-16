@@ -56,6 +56,7 @@ try {
   await speak("over");
   await p.getByRole("button", { name: "Confirm", exact: true }).waitFor();
   assert.match(await p.evaluate(() => window.reply), /700/);
+  await p.getByRole("button", { name: "Speak again", exact: true }).click();
   await speak("cancel");
   await p.getByText("Cancelled", { exact: false }).waitFor();
   await p.getByLabel("Type a command").fill("Show Ravi’s measurements");

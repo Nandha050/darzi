@@ -303,6 +303,7 @@ def test_silent_dictation_and_language(monkeypatch):
         assert ws.receive_json()["greeting"] == "Start talking."
 
         def finish(phrase):
+            ws.send_json({"resume": True})
             ws.send_json({"fragment": phrase})
             response = {}
             while not response.get("done"):
@@ -354,8 +355,75 @@ def test_finish_words_only_at_end():
     assert turn.accept("రేపు ఆర్డర్లు ఆపు") == "రేపు ఆర్డర్లు"
 
 
+def test_tenglish_stop_and_loop_rejection():
+    from app.dictation import Dictation, usable, romanize
+
+    assert not usable("आप भी भी भी भी भी भी भी", "auto")
+    assert not usable("la la la la la la", "auto")
+    assert not usable("لکھیں کوئی بات", "auto")
+    assert not usable("यह मेरा नाम है", "tenglish")
+    assert usable("Ravi ki shirt 38 inches", "tenglish")
+    assert romanize("రేపు 38 inches", "tenglish") == "repu 38 inches"
+    for word in [
+        "stop",
+        "Stop!",
+        "over",
+        "స్టాప్",
+        "ओवर",
+        "stop please",
+        "స్టాప్‌",
+        "aapandi",
+    ]:
+        turn = Dictation()
+        assert turn.accept("Ravi ki entha balance") is None
+        assert turn.accept(word) == "Ravi ki entha balance"
+
+
+def test_finish_releases_mic_and_rejects_queued_noise(monkeypatch):
+    monkeypatch.setenv("VOICE_PROVIDER", "browser")
+    with api.websocket_connect(
+        "/api/assistant?speech=tenglish", headers={"origin": "http://localhost:5173"}
+    ) as ws:
+        assert ws.receive_json()["language"] == "te"
+        ws.send_json({"fragment": "भी भी भी भी भी"})
+        assert ws.receive_json() == {"speechError": "unclear"}
+        ws.send_json({"fragment": "Who has a delivery tomorrow?"})
+        assert ws.receive_json()["dictation"]
+        ws.send_json({"finish": True})
+        assert ws.receive_json()["paused"]
+        while not ws.receive_json().get("done"):
+            pass
+        ws.send_json({"fragment": "background speech"})
+        ws.send_json({"resume": True})
+        ws.send_json({"fragment": "Ravi"})
+        assert ws.receive_json() == {"dictation": "Ravi"}
+
+
+def test_prior_name_preserved(monkeypatch):
+    from app.understand import Tailor, Intent
+    import asyncio
+
+    monkeypatch.setenv("DARZI_MODEL", "test")
+
+    async def extract(text, context, lang):
+        return Intent(
+            language="te",
+            action="create",
+            name="Nanda" if not context else "",
+            garments=[dict(kind="shirt")],
+            total="900",
+            delivery="tomorrow" if context else "",
+        )
+
+    session = Tailor("te", None)
+    session.extractor = extract
+    assert "partial" in asyncio.run(session.respond("Nanda ki oka shirt, 900"))[0]
+    assert asyncio.run(session.respond("repu"))[0]["preview"]["name"] == "Nanda"
+
+
 def test_mixed_language_reads_and_payment(monkeypatch):
     import asyncio
+
     from app.understand import Tailor
 
     save(sample(name="Ravi Kumar", aliases=["రవి"]))
@@ -397,7 +465,7 @@ def test_spoken_numbers_and_cancellation():
 def test_whisper_socket(monkeypatch):
     monkeypatch.setenv("VOICE_PROVIDER", "whisper")
 
-    def recognize(audio, lang):
+    def recognize(audio, lang, detect=True):
         assert audio.startswith(b"RIFF") and lang == "en"
         return "Who has a delivery tomorrow? Over."
 
@@ -433,9 +501,12 @@ def test_local_languages(lang, command, yes):
 
 
 def test_sarvam_transport():
-    import asyncio, base64, httpx
-    from unittest.mock import AsyncMock
-    from app.alternative import Sarvam, AsyncSarvamAI, wav
+    import asyncio
+    import base64
+
+    import httpx
+
+    from app.alternative import AsyncSarvamAI, Sarvam, wav
 
     def respond(req):
         if req.url.path == "/speech-to-text":
@@ -458,16 +529,11 @@ def test_sarvam_transport():
             )
         assert req.url.path == "/v1/chat/completions"
         body = json.loads(req.content)
-        assert "confirm" not in [t["function"]["name"] for t in body["tools"]]
-        m = {"role": "assistant", "content": "No records."}
-        if body["messages"][-1]["role"] == "user":
-            m["tool_calls"] = [
-                dict(
-                    id="a",
-                    type="function",
-                    function=dict(name="search", arguments='{"query":"Nanda"}'),
-                )
-            ]
+        assert body["response_format"]["type"] == "json_object"
+        m = dict(
+            role="assistant",
+            content=json.dumps(dict(language="en", action="customer", name="Nanda")),
+        )
         return httpx.Response(
             200,
             json={
@@ -488,10 +554,8 @@ def test_sarvam_transport():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
             client = AsyncSarvamAI(api_subscription_key="offline", httpx_client=http)
             adapter = Sarvam(client, "en", None)
-            ws = AsyncMock()
             text = await adapter.transcribe(bytes(320))
-            assert await adapter.ask(text, ws) == "No records."
-            ws.send_json.assert_awaited_once_with({"matches": []})
+            assert (await adapter.extract(text, "", "en")).name == "Nanda"
             assert await adapter.speak("No records.") == bytes(320)
 
     asyncio.run(check())

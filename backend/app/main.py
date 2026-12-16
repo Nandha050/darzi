@@ -122,8 +122,12 @@ async def live(ws: WebSocket, lang: Literal["en", "te", "hi"] = "en"):
 
 
 @app.websocket("/api/assistant")
-async def assistant(ws: WebSocket, lang: Literal["en", "te", "hi"] = "en"):
+async def assistant(
+    ws: WebSocket,
+    lang: Literal["en", "te", "hi"] = "en",
+    speech: Literal["auto", "en", "te", "hi", "tenglish", "hinglish"] = "auto",
+):
     if ws.headers.get("origin") != origin:
         await ws.close(code=1008)
         return
-    await conversation(ws, lang)
+    await conversation(ws, lang, speech)
