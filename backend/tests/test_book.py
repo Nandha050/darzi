@@ -1,0 +1,196 @@
+import os
+import tempfile
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+os.environ["DATABASE_URL"] = "sqlite:///" + Path(temp.name, "test.db").as_posix()
+import json
+
+from fastapi.testclient import TestClient
+
+from app.book import Change, Pending, Session, lookup, report, today
+from app.database import Audit, Base, engine
+from app.main import app
+from app.voice import Agent, config
+
+api = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def clean():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+
+
+def sample(**kw):
+    return Change.model_validate(
+        dict(
+            action="create",
+            name="Nanda",
+            aliases=["నందా"],
+            total="1500.25",
+            amount=500,
+            delivery=str(today() - timedelta(days=1)),
+            garments=[
+                dict(
+                    kind="shirt",
+                    unit="in",
+                    measurements={"chest": 38, "cuff depth": 2.5},
+                ),
+                dict(kind="pant", unit="in", measurements={"waist": 32}),
+            ],
+        )
+        | kw
+    )
+
+
+def save(x):
+    p = Pending()
+    return p.confirm(p.preview(x)["token"])["saved"]
+
+
+def test_order():
+    row = save(sample())
+    assert row["overdue"] and row["balance"] == "1000.25"
+    with Session() as db:
+        assert lookup(db, "నందా")[0]["exact"]
+        assert report(db, period="overdue")["count"] == 1
+        assert report(db)["to_stitch"] == {"shirt": 1, "pant": 1}
+    assert (
+        api.get("/api/orders/1").json()["garments"][0]["measurements"]["cuff depth"]
+        == "2.5"
+    )
+    save(sample())
+    assert len(api.get("/api/customers?q=Nanda").json()) == 2
+
+
+def test_reuse_and_edit():
+    old = save(sample())
+    save(sample(customer_id=1, garments=old["garments"]))
+    new = sample(action="edit", amount=0, order_id=2, delivery=today())
+    new.garments[0].measurements["chest"] = 40
+    assert save(new)["delivery"] == str(today())
+    rows = api.get("/api/customers/1/orders").json()["orders"]
+    assert [o["garments"][0]["measurements"]["chest"] for o in rows] == ["40", "38"]
+
+
+def test_payment():
+    save(sample())
+    token = api.post(
+        "/api/preview", json=dict(action="payment", order_id=1, amount=300)
+    ).json()["token"]
+    body = dict(token=token, confirm=True)
+    assert api.post("/api/decision", json=body).json()["saved"]["balance"] == "700.25"
+    assert api.post("/api/decision", json=body).status_code == 409
+    assert len(api.get("/api/orders/1/payments").json()) == 2
+    assert api.get("/api/dashboard").json()["outstanding"] == "700.25"
+
+
+@pytest.mark.parametrize("amount", [-2, 0, 1001, "0.005"])
+def test_invalid(amount):
+    save(sample())
+    with pytest.raises(ValueError):
+        save(Change(action="payment", order_id=1, amount=amount))
+    assert api.get("/api/dashboard").json()["outstanding"] == "1000.25"
+
+
+def test_rollback():
+    with pytest.raises(ValueError):
+        save(sample(amount=1800))
+    with Session() as db:
+        assert not lookup(db) and not report(db)["count"]
+    save(sample())
+    p = Pending()
+    x = Change(action="payment", order_id=1, amount=10)
+    draft = p.preview(x)
+    save(x)
+    with pytest.raises(ValueError):
+        p.confirm(draft["token"])
+    with Session() as db:
+        assert report(db)["outstanding"] == "990.25"
+        assert db.query(Audit).count() == 2
+
+
+def test_voice_tools():
+    assert config("te").tools
+    agent = Agent()
+    args = dict(change=sample().model_dump_json())
+    token = agent.call("prepare", args)["token"]
+    assert "error" in agent.call("confirm", dict(token=token))
+    agent.turn += 1
+    assert agent.call("confirm", dict(token=token))["saved"]["order_id"] == 1
+    assert "error" in agent.call("confirm", dict(token=token))
+    assert Agent().call("search", dict(query="నందా"))["matches"][0]["name"] == "Nanda"
+    assert (
+        Agent().call("read_book", dict(filters='{"customer_id":1}'))["outstanding"]
+        == "1000.25"
+    )
+    token = agent.call("prepare", args)["token"]
+    agent.call("cancel", {})
+    agent.turn += 1
+    assert "error" in agent.call("confirm", dict(token=token))
+
+
+def test_no_credentials(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    with api.websocket_connect(
+        "/api/live", headers={"origin": "http://localhost:5173"}
+    ) as ws:
+        assert ws.receive_json() == {"fatal": "key"}
+
+
+def test_live_sdk_wire_format(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+
+    from google import genai
+    from google.genai import types
+
+    from app.voice import MODEL
+
+    socket = AsyncMock()
+    socket.recv.side_effect = [
+        b'{"setupComplete":{}}',
+        b'{"toolCall":{"functionCalls":[{"id":"a","name":"search","args":{"query":"Nanda"}}]}}',
+        b'{"serverContent":{"turnComplete":true}}',
+    ]
+    transport = MagicMock()
+    transport.return_value.__aenter__.return_value = socket
+    monkeypatch.setattr("google.genai.live.ws_connect", transport)
+
+    async def exercise():
+        async with genai.Client(api_key="offline-test").aio as client:
+            async with client.live.connect(model=MODEL, config=config("te")) as live:
+                await live.send_realtime_input(
+                    audio=types.Blob(data=b"\x00\x00", mime_type="audio/pcm;rate=16000")
+                )
+                async for event in live.receive():
+                    if event.tool_call:
+                        f = event.tool_call.function_calls[0]
+                        await live.send_tool_response(
+                            function_responses=[
+                                types.FunctionResponse(
+                                    id=f.id,
+                                    name=f.name,
+                                    response=Agent().call(f.name, f.args),
+                                )
+                            ]
+                        )
+
+    asyncio.run(exercise())
+    setup, audio, result = [
+        json.loads(call.args[0]) for call in socket.send.call_args_list
+    ]
+    assert "search" in {
+        f["name"] for f in setup["setup"]["tools"][0]["functionDeclarations"]
+    }
+    assert (
+        types.LiveClientMessage.model_validate(audio).realtime_input.audio.mime_type
+        == "audio/pcm;rate=16000"
+    )
+    assert types.LiveClientMessage.model_validate(
+        result
+    ).tool_response.function_responses[0].response == {"matches": []}

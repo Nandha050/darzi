@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic>=2
+rapidfuzz
+tzdata
+python-dotenv
+google-genai
+pytest
+httpx

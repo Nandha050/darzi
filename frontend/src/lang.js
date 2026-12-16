@@ -1,0 +1,105 @@
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+const rows = `Home|హోమ్|होम
+Orders|ఆర్డర్లు|ऑर्डर
+Customers|కస్టమర్లు|ग्राहक
+New order|కొత్త ఆర్డర్|नया ऑर्डर
+Speak to manage your orders.|మాట్లాడి ఆర్డర్లను నిర్వహించండి.|बोलकर ऑर्डर संभालें।
+Start speaking|మాట్లాడండి|बोलना शुरू करें
+Try saying|ఇలా అడగండి|ऐसे पूछें
+Who has a delivery today?|ఈరోజు ఎవరి ఆర్డర్లు ఇవ్వాలి?|आज किसकी डिलीवरी है?
+Show Ravi’s measurements|రవి కొలతలు చూపించు|रवि का नाप दिखाओ
+Pending orders|పెండింగ్ ఆర్డర్లు|बाकी ऑर्डर
+Due today|ఈరోజు డెలివరీలు|आज की डिलीवरी
+Overdue|గడువు దాటినవి|देरी वाले
+Outstanding|బకాయిలు|बकाया
+Recent orders|ఇటీవలి ఆర్డర్లు|हाल के ऑर्डर
+Upcoming deliveries|రాబోయే డెలివరీలు|आगामी डिलीवरी
+View all|అన్నీ చూడండి|सभी देखें
+All|అన్నీ|सभी
+Name or phone|పేరు లేదా ఫోన్|नाम या फ़ोन
+Name|పేరు|नाम
+Phone|ఫోన్|फ़ोन
+Address|చిరునామా|पता
+Delivery|డెలివరీ|डिलीवरी
+Total|మొత్తం|कुल
+Advance|అడ్వాన్స్|अग्रिम
+Paid|చెల్లించారు|भुगतान
+Balance|బాకీ|शेष
+Notes|గమనికలు|टिप्पणी
+Status|స్థితి|स्थिति
+Garment|దుస్తులు|कपड़ा
+Quantity|సంఖ్య|संख्या
+Instructions|సూచనలు|निर्देश
+Unit|యూనిట్|इकाई
+Measurement|కొలత|नाप
+Add measurement|కొలత చేర్చండి|नाप जोड़ें
+Add garment|దుస్తులు చేర్చండి|कपड़ा जोड़ें
+Review|సమీక్షించండి|जाँचें
+Confirm|నిర్ధారించండి|पुष्टि करें
+Cancel|రద్దు|रद्द करें
+Edit|మార్చండి|बदलें
+Before|ముందు|पहले
+After|తర్వాత|बाद में
+Record payment|చెల్లింపు నమోదు|भुगतान दर्ज करें
+Payments|చెల్లింపులు|भुगतान
+Repeat order|మళ్లీ ఆర్డర్|दोहराएँ
+Saved|నమోదైంది|सहेजा गया
+No records|వివరాలు లేవు|कोई रिकॉर्ड नहीं
+Mute|మ్యూట్|म्यूट
+Unmute|అన్‌మ్యూట్|अनम्यूट
+End|ముగించు|समाप्त
+connecting|కనెక్ట్ అవుతోంది|जुड़ रहा है
+listening|వింటున్నాను|सुन रहा हूँ
+speaking|మాట్లాడుతున్నాను|बोल रहा हूँ
+working|పరిశీలిస్తున్నాను|जाँच रहा हूँ
+key|వాయిస్ కోసం backend/.env లో GEMINI_API_KEY చేర్చండి.|आवाज़ के लिए backend/.env में GEMINI_API_KEY जोड़ें।
+permission|మైక్ అనుమతి ఇవ్వండి.|माइक की अनुमति दें।
+connection|కనెక్షన్ విఫలమైంది. మళ్లీ ప్రయత్నించండి.|कनेक्शन विफल। फिर कोशिश करें।
+quota|వాయిస్ పరిమితి ముగిసింది.|वॉइस सीमा पूरी हुई।
+idle|సంభాషణ ముగిసింది|सत्र समाप्त
+pending|పెండింగ్|बाकी
+in_progress|కుట్టుతున్నారు|सिलाई जारी
+ready|సిద్ధం|तैयार
+delivered|ఇచ్చేశారు|दिया गया
+cancelled|రద్దయింది|रद्द
+shirt|షర్టు|शर्ट
+pant|ప్యాంటు|पैंट
+blouse|బ్లౌజ్|ब्लाउज़
+kurta|కుర్తా|कुर्ता
+salwar|సల్వార్|सलवार
+other|ఇతర|अन्य
+Check details|వివరాలు తనిఖీ చేయండి|विवरण जाँचें
+Payment exceeds total or remaining balance|చెల్లింపు బకాయి కంటే ఎక్కువ|भुगतान बकाया से ज़्यादा है
+Existing customer|పాత కస్టమర్|पुराना ग्राहक
+New customer|కొత్త కస్టమర్|नया ग्राहक
+Remove|తొలగించు|हटाएँ
+Today|ఈరోజు|आज
+Tomorrow|రేపు|कल`
+  .split("\n")
+  .map((x) => x.split("|"));
+const resources = Object.fromEntries(
+  ["en", "te", "hi"].map((k, i) => [
+    k,
+    { translation: Object.fromEntries(rows.map((r) => [r[0], r[i]])) },
+  ]),
+);
+Object.assign(resources.en.translation, {
+  key: "For voice, set GEMINI_API_KEY in backend/.env and try again. You can still use New order.",
+  permission: "Allow microphone access and retry.",
+  connection: "Connection failed. Check the server and retry.",
+  quota: "Voice quota exhausted. Try later.",
+  idle: "Session ended",
+  in_progress: "In progress",
+  working: "Checking records",
+});
+i18n
+  .use(initReactI18next)
+  .init({
+    resources,
+    lng: localStorage.lang || "en",
+    fallbackLng: "en",
+    keySeparator: false,
+    interpolation: { escapeValue: false },
+  });
+export default i18n;
