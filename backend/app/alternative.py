@@ -9,10 +9,11 @@ import httpx
 from fastapi import WebSocketDisconnect
 from sarvamai import AsyncSarvamAI
 
-from .commands import NO, YES, Commands, clean
-from .dictation import Dictation, START
+from .commands import NO, YES, clean
 from .database import Conversation, Session, now, voice_setting
+from .dictation import START, Dictation
 from .offline import recognize
+from .understand import Tailor, language
 from .voice import Agent, config, tools
 
 
@@ -133,7 +134,7 @@ async def conversation(ws, lang):
         db.add(row)
         db.flush()
         sid = row.id
-    local = Commands(lang, sid)
+    local = Tailor(lang, sid)
     recording = Dictation()
     try:
         async with httpx.AsyncClient(timeout=35) as http:
@@ -155,17 +156,25 @@ async def conversation(ws, lang):
                 if msg["type"] == "websocket.disconnect":
                     break
                 data = json.loads(msg.get("text") or "{}")
+                if data.get("replace"):
+                    agent.current = None
+                    local.unfinished = ""
+                    local.draft = None
+                    recording.parts.clear()
                 text = str(data.get("text", data.get("fragment", ""))).strip()[:6000]
                 if msg.get("bytes") and remote:
                     text = await remote.transcribe(msg["bytes"][:960000])
                 elif msg.get("bytes") and mode == "whisper":
                     try:
                         text = await asyncio.to_thread(
-                            recognize, wav(msg["bytes"][:960000]), lang
+                            recognize, wav(msg["bytes"][:960000]), local.lang
                         )
                     except Exception:
                         await ws.send_json({"speechError": "localError", "done": True})
                         continue
+                if data.get("finish") and not recording.parts:
+                    await ws.send_json({"done": True})
+                    continue
                 if data.get("token") or data.get("cancel"):
                     recording.parts.clear()
                 else:
@@ -179,12 +188,14 @@ async def conversation(ws, lang):
                         continue
                 await ws.send_json({"dictation": ""})
                 if text:
+                    local.lang = language(text, local.lang)
                     await ws.send_json({"user": text})
                 await ws.send_json({"working": True})
                 result = {}
                 try:
                     if data.get("cancel") or clean(text) in NO:
                         agent.current = None
+                        local.unfinished = ""
                         result, answer = local.handle("cancel")
                     elif data.get("token") or clean(text) in YES:
                         token = data.get("token") or (
@@ -206,9 +217,10 @@ async def conversation(ws, lang):
                     elif not text:
                         answer = local.tr("Please repeat", "మళ్లీ చెప్పండి", "फिर से कहें")
                     elif remote:
+                        remote.lang = local.lang + "-IN"
                         answer = await remote.ask(text, ws)
                     else:
-                        result, answer = local.handle(text)
+                        result, answer = await local.respond(text)
                 except (ValueError, KeyError, TypeError) as exc:
                     agent.current = None
                     answer = local.tr(

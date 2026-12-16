@@ -152,7 +152,7 @@ def extract(s, draft):
     when = delivery(s)
     if when:
         draft["delivery"] = when
-    if re.search(r"\bcm\b|centimet",s) and re.search(r"inch|అంగుళ|इंच",s):
+    if re.search(r"\bcm\b|centimet", s) and re.search(r"inch|అంగుళ|इंच", s):
         raise ValueError("Specify one measurement unit at a time")
     unit = (
         "cm"

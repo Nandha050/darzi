@@ -37,6 +37,12 @@ def recognize(audio, lang):
             / 32768
         )
     with lock:
+        # Short acknowledgements and code-switches are ambiguous. Use the
+        # established language unless a longer segment gives a confident signal.
+        if len(samples) >= 32000:
+            detected, confidence, _ = load().detect_language(audio=samples)
+            if detected in {"en", "hi", "te"} and confidence >= 0.6:
+                lang = detected
         segments, _ = load().transcribe(
             samples,
             language=lang,

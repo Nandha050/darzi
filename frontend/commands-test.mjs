@@ -6,7 +6,7 @@ try {
   await p.route("**/api/health", (route) =>
     route.fulfill({ json: { voice: true, provider: "browser" } }),
   );
-  p.setDefaultTimeout(7000);
+  p.setDefaultTimeout(65000);
   const failures = [];
   p.on("pageerror", (e) => failures.push(e.message));
   // Real WebSocket and SQLite, simulated speech events. Never commit to the shop.

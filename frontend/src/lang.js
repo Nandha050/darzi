@@ -1,6 +1,7 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 const rows = `Home|హోమ్|होम
+Edit transcript|మాటలు సరిచేయండి|बोले हुए शब्द सुधारें
 Finish|పూర్తి|पूरा करें
 listeningHint|మీకు నచ్చిన క్రమంలో చెప్పండి లేదా ప్రశ్న అడగండి. చివర్లో “ఆపు” లేదా “ఓవర్” అనండి.|किसी भी क्रम में बताएँ या सवाल पूछें। अंत में “स्टॉप” या “ओवर” कहें।
 typing|టైప్ చేయండి|लिखें

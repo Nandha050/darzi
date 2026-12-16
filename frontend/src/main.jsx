@@ -58,6 +58,7 @@ function App() {
     [browser, setBrowser] = useState(false),
     [interim, setInterim] = useState(""),
     [dictation, setDictation] = useState(""),
+    [correction, correct] = useState(null),
     [speechError, setSpeechError] = useState(""),
     [form, edit] = useState(null),
     [draft, preview] = useState(null),
@@ -165,6 +166,7 @@ function App() {
     }
   }
   function begin() {
+    correct(null);
     setDictation("");
     setBrowser(false);
     setSpeechError("");
@@ -532,15 +534,59 @@ function App() {
               <p key={i}>
                 <b>{l.role === "assistant" ? "Darzi" : "🎙"} </b>
                 {l.text}
+                {browser &&
+                  l.role === "user" &&
+                  !lines.slice(i + 1).some((v) => v.role === "user") &&
+                  !result?.saved &&
+                  state !== "working" &&
+                  correction === null && (
+                    <button
+                      className="underline"
+                      onClick={() => correct(l.text)}
+                    >
+                      {t("Edit transcript")}
+                    </button>
+                  )}
               </p>
             ))}
+            {correction !== null && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (correction.trim()) {
+                    live.current.send({
+                      text: correction.trim(),
+                      replace: true,
+                    });
+                    preview(null);
+                    correct(null);
+                  }
+                }}
+              >
+                <textarea
+                  autoFocus
+                  className="w-full border rounded-lg p-3"
+                  rows={4}
+                  value={correction}
+                  onChange={(e) => correct(e.target.value)}
+                  aria-label={t("Edit transcript")}
+                />
+                <div className="flex gap-4">
+                  <button className="primary">{t("Review")}</button>
+                  <button type="button" onClick={() => correct(null)}>
+                    {t("Cancel")}
+                  </button>
+                </div>
+              </form>
+            )}
             {result?.partial && (
               <div className="box whitespace-pre-line">{result.partial}</div>
             )}
-            {confirmation ||
-              (result?.saved && card(result.saved)) ||
-              result?.orders?.map((o) => card(o)) ||
-              result?.matches?.map((o) => card(o))}
+            {correction === null &&
+              (confirmation ||
+                (result?.saved && card(result.saved)) ||
+                result?.orders?.map((o) => card(o)) ||
+                result?.matches?.map((o) => card(o)))}
           </section>
         ) : (
           <>

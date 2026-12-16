@@ -20,7 +20,8 @@ api = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def clean():
+def clean(monkeypatch):
+    monkeypatch.setenv("DARZI_MODEL", "off")
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
 
@@ -261,6 +262,96 @@ def test_keyless_session(monkeypatch):
         assert ask("Who has a delivery tomorrow?")["count"] == 1
         assert ask("Nanda paid 800")["error"]
         assert ask("Show Nanda's details")["orders"][0]["balance"] == "700"
+
+
+def test_silent_dictation_and_language(monkeypatch):
+    from app.understand import Intent
+
+    captured = []
+
+    async def interpret(text, context, lang):
+        captured.append((text, context, lang))
+        if "ఎంత" in text:
+            return Intent(
+                language="te", action="customer", name="రాము", question="balance"
+            )
+        return Intent(
+            language="te",
+            action="create",
+            name="రాము",
+            address="విజయవాడ",
+            total="900",
+            amount="200",
+            delivery="రేపు",
+            garments=[
+                dict(
+                    kind="shirt",
+                    original="చొక్కా",
+                    instructions="ఒక జేబు",
+                    unit="in",
+                    sizes=[dict(field="chest", value=38)],
+                )
+            ],
+        )
+
+    monkeypatch.setattr("app.understand.interpret", interpret)
+    monkeypatch.setenv("DARZI_MODEL", "test")
+    monkeypatch.setenv("VOICE_PROVIDER", "browser")
+    with api.websocket_connect(
+        "/api/assistant?lang=en", headers={"origin": "http://localhost:5173"}
+    ) as ws:
+        assert ws.receive_json()["greeting"] == "Start talking."
+
+        def finish(phrase):
+            ws.send_json({"fragment": phrase})
+            response = {}
+            while not response.get("done"):
+                response.update(ws.receive_json())
+            return response
+
+        for part in ["మొత్తం 900, 200 ఇచ్చారు", "రాము విజయవాడ చొక్కా ఒక జేబు", "ఛాతీ 38 inches రేపు"]:
+            ws.send_json({"fragment": part})
+            assert list(ws.receive_json()) == ["dictation"]
+            assert not captured
+        preview = finish("ఓవర్")
+        assert len(captured) == 1 and captured[0][2] == "te"
+        assert preview["preview"]["balance"] == "700" and preview["language"] == "te"
+        saved = finish("అవును")["saved"]
+        assert (
+            saved["address"] == "విజయవాడ"
+            and saved["garments"][0]["instructions"] == "ఒక జేబు"
+        )
+        response = finish("రాము ఇంకా ఎంత ఇవ్వాలి? ఆపు")
+        assert "₹700" in response["assistant"] and response["language"] == "te"
+
+
+@pytest.mark.parametrize(
+    "phrase,lang",
+    [
+        ("Ravi ki entha balance undi?", "te"),
+        ("Ravi ka kitna baaki hai?", "hi"),
+        ("రవి కొలతలు చెప్పు", "te"),
+        ("रवि का नाप बताओ", "hi"),
+        ("When is his delivery?", "en"),
+    ],
+)
+def test_language(phrase, lang):
+    from app.understand import language
+
+    assert language(phrase, "en") == lang
+
+
+def test_finish_words_only_at_end():
+    from app.dictation import Dictation
+
+    turn = Dictation()
+    assert turn.accept("Make it a little over 38 inches") is None
+    assert (
+        turn.accept("and a pocket. Stop.")
+        == "Make it a little over 38 inches and a pocket."
+    )
+    assert turn.accept("रवि का नाप बताओ। स्टॉप") == "रवि का नाप बताओ।"
+    assert turn.accept("రేపు ఆర్డర్లు ఆపు") == "రేపు ఆర్డర్లు"
 
 
 def test_spoken_numbers_and_cancellation():

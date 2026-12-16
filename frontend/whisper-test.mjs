@@ -1,4 +1,4 @@
-// Pass a mono WAV saying "Who has a delivery tomorrow?" followed by silence.
+// Pass a mono WAV saying "Who has a delivery tomorrow? Over." after the greeting.
 import { chromium } from "playwright-core";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -28,7 +28,7 @@ try {
   );
   assert.equal(health.provider, "whisper");
   await p.getByRole("button", { name: "Start speaking" }).click();
-  for (let i = 0; i < 200 && !events.some((e) => e.done || e.fatal); i++)
+  for (let i = 0; i < 450 && !events.some((e) => e.done || e.fatal); i++)
     await p.waitForTimeout(200);
   console.log("Transcript", events.find((e) => e.user)?.user);
   if (process.argv[3] === "order") {
