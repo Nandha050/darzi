@@ -30,3 +30,10 @@ Run `node whisper-test.mjs path-to-order.wav order` with an English recording of
 - [ ] Test an excessive payment, repeat a confirmation, and disconnect before consent. Check history for unexpected changes.
 - [ ] Deny microphone permission, retry, mute, end and check the browser microphone indicator. Test connection loss and actual quota errors when available.
 - [ ] Have a second person try these flows with consent. Record only observed results.
+
+## Live Sarvam checks
+
+These requests use account credits. With VOICE_PROVIDER=sarvam and a configured key, run from frontend using only fictional WAV audio. Include four seconds of initial silence and quiet after the utterance.
+
+- Run `node sarvam-test.mjs path-to-telugu.wav tenglish` with a Telugu order for Ravi, one shirt, 38 inch chest, ₹900 total, ₹200 advance, delivery tomorrow, followed by Over. Check Latin text, the reply language, amount, measurement and microphone shutdown. No order is confirmed.
+- Run `node sarvam-test.mjs path-to-query.wav auto button` with a short English delivery query starting at four seconds. The test clicks Finish at 7.2 seconds and checks for actual order results. Both paths check Speak again and End.

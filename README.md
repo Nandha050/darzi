@@ -52,13 +52,15 @@ Vite normally proxies to port 8000. For an alternate backend on the same compute
 
 Open [Darzi](http://localhost:5173) in Chrome or Edge. Use localhost to match FRONTEND_ORIGIN. Select English, తెలుగు or हिन्दी as the initial language. The Whisper path uses this as a hint for short or uncertain speech. Allow microphone access and wait for the brief opening prompt.
 
-Speak in any order, pausing as needed. Finish each order or question by saying **stop**, **over**, **ఆపు** or **स्टॉप**, or tap **Finish**. A pause only updates the transcript. **End** exits and discards unconfirmed work. Typed input is submitted immediately. After a preview, say yes or no directly. Check the name, date, amount and units before approving. Correct misheard words using **Edit transcript**. If the assistant asks for missing information, give it and finish the new turn.
+Use the **Speech** selector independently of the interface language. For Telugu mixed with English, select **Tenglish**. This locks recognition to Telugu, shows the transcript in Latin letters and replies in Telugu. Hinglish works similarly for Hindi. Auto detect uses the provider’s language detection. For short phrases or regional accents, explicitly select a language. The browser remembers your choice.
+
+Speak in any order, pausing as needed. Finish each order or question by saying **stop**, **over**, **ఆపు** or **स्टॉप**, or tap **Finish**. A pause only updates the transcript. Stop, Over and Finish release the microphone. Tap **Speak again** to continue with the same customer or draft. **End** exits and discards unconfirmed work. Typed input is submitted immediately. After a preview, use Confirm or Cancel, or tap Speak again and say yes or no. Check the name, date, amount and units before approving. Correct misheard words using **Edit transcript**. If the assistant asks for missing information, give it and finish the new turn.
 
 The same microphone handles questions. Try “Who needs their clothes tomorrow? Over.” or “Ravi ka kitna baaki hai? Stop.” Mixed-language recognition, replies and names depend on the model and device voices. Use the manual editor for ambiguous orders. The original optional Gemini adapter still uses automatic turns.
 
 ## Demonstration under five minutes
 
-Use fictional records, obtain recording consent and keep the key and terminal out of view. Say over after each question or order description.
+Use fictional records, obtain recording consent and keep the key and terminal out of view. Say over after each question or order description. Tap Speak again for each follow-up.
 
 1. 0:00–1:15. Start voice. Say “New customer Nanda, Hyderabad. One shirt and one pant. In inches, shirt length 28, chest 38, shoulder 17, sleeve 24. Full sleeves and one pocket. Pant length 40 and waist 32. Total 1,500 rupees, 500 advance, delivery tomorrow. Over.” Check the date, units and ₹1,000 due before saying yes.
 2. 1:15–2:00. End, refresh and start another session. Ask “Show Nanda’s last order. When is his delivery? What is his waist?” Expect 32 inches.
@@ -68,7 +70,7 @@ Use fictional records, obtain recording consent and keep the key and terminal ou
 
 ## Privacy and scope
 
-Keep both servers on loopback. This single-shop MVP has no login. Never forward ports or publish the database. Use fictional data only. Whisper transcribes locally. Browser speech synthesis can use network voices. Browser recognition may send speech to a vendor. Sarvam and Gemini receive speech and relevant tool results, potentially the whole order book for broad queries. The app does not save recordings. SQLite and audit snapshots contain unencrypted personal data. This OneDrive workspace may sync local files even when Git ignores them.
+Keep both servers on loopback. This single-shop MVP has no login. Never forward ports or publish the database. Use fictional data only. Whisper transcribes locally. Browser speech synthesis can use network voices. Browser recognition may send speech to a vendor. Sarvam receives audio, transcript text, unfinished order context and the reply for synthesis. Database lookup and confirmation stay in FastAPI. The optional Gemini integration may receive the whole order book for broad queries. The app does not save recordings. SQLite and audit snapshots contain unencrypted personal data. This OneDrive workspace may sync local files even when Git ignores them.
 
 Google's [unpaid service terms](https://ai.google.dev/gemini-api/terms) describe product improvement and possible human review. Its [abuse monitoring policy](https://ai.google.dev/gemini-api/docs/usage-policies) describes 55-day retention for abuse monitoring. This is not a deletion guarantee for all uses. Review current terms before any real deployment.
 
