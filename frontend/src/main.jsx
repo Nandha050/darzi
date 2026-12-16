@@ -240,12 +240,12 @@ function App() {
             {r.garments.map((g, i) => (
               <div className="piece" key={i}>
                 <b>
-                  {g.quantity} × {t(g.kind)} {g.original}
+                  {g.quantity} × {g.original || t(g.kind, { lng: r.order_language })}
                 </b>
                 <div className="flex gap-3 flex-wrap">
                   {Object.entries(g.measurements).map(([k, v]) => (
                     <span key={k}>
-                      {k}{" "}
+                      {t(k, { lng: r.order_language })}{" "}
                       <b>
                         {v} {g.unit}
                       </b>
@@ -256,6 +256,12 @@ function App() {
               </div>
             ))}
             {r.notes}
+            {r.transcript && (
+              <details className="my-3">
+                <summary className="cursor-pointer">{t("Original transcript")}</summary>
+                <p className="whitespace-pre-wrap break-words">{r.transcript}</p>
+              </details>
+            )}
             <div className="flex justify-between flex-wrap">
               {["total", "paid", "balance"].map((k) => (
                 <div key={k}>

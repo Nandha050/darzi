@@ -11,7 +11,7 @@ from sarvamai import AsyncSarvamAI
 
 from .commands import NO, YES, clean
 from .database import Conversation, Session, now, voice_setting
-from .dictation import END, START, Dictation, usable, romanize
+from .dictation import END, START, Dictation, usable
 from .offline import MODEL, recognize
 from .understand import Intent, Tailor, extraction_prompt, language
 
@@ -191,13 +191,6 @@ async def conversation(ws, lang, speech="auto"):
                         await ws.send_json({"speechError": "localError", "done": True})
                         continue
                 if msg.get("bytes") or data.get("fragment"):
-                    # Detect a spoken end marker before romanizing the script.
-                    end = END.search(text)
-                    if end:
-                        text = text[: end.start()]
-                    text = romanize(text, speech)
-                    if end:
-                        text = text.strip() + " over"
                     if not usable(text, speech):
                         if END.search(text) and recording.parts:
                             text = "over"

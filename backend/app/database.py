@@ -71,8 +71,15 @@ class Order(Row, Base):
     notes = Column(String)
     language = Column(String)
     version = Column(Integer, default=1)
+    source = relationship("OrderTranscript", uselist=False, cascade="all, delete-orphan")
     garments = relationship("Garment", cascade="all, delete-orphan")
     payments = relationship("Payment", order_by="Payment.id")
+
+
+class OrderTranscript(Base):
+    __tablename__ = "order_transcripts"
+    order_id = Column(ForeignKey("orders.id"), primary_key=True)
+    transcript = Column(String, nullable=False)
 
 
 class Garment(Row, Base):

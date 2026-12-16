@@ -7,8 +7,8 @@ from datetime import date, timedelta
 from .book import Change, Pending, Session, lookup, norm, report, today
 
 KINDS = {
-    "shirt": "shirts?|షర్టు?|చొక్కా|शर्ट",
-    "pant": "pants?|trousers?|ప్యాంటు?|पैंट",
+    "shirt": "shirts?|షర్ట్|షర్టు?|చొక్కా|शर्ट",
+    "pant": "pants?|trousers?|ప్యాంట్|ప్యాంటు?|पैंट",
     "blouse": "blouses?|బ్లౌజ్|ब्लाउज",
     "kurta": "kurtas?|కుర్తా|कुर्ता",
     "salwar": "salwar|సల్వార్|सलवार",
@@ -184,7 +184,7 @@ def extract(s, draft):
             current = next((g for g in items if g["kind"] == k), None)
             if current is None:
                 current = dict(
-                    kind=k, measurements={}, unit=unit, instructions="", quantity=1
+                    kind=k, original=m[0], measurements={}, unit=unit, instructions="", quantity=1
                 )
                 items.append(current)
             qty = find(r"(?:^|[, ]+)(one|two|three|[1-9])\s+$", s[:pos])
@@ -253,6 +253,7 @@ class Commands(Pending):
                     re.search("new customer|కొత్త కస్టమర్|नया ग्राहक", s)
                 )
             draft = extract(s, self.draft)
+            draft["transcript"] = (draft.get("transcript", "") + " " + text).strip()
             if draft.get("name") and not self.new_customer:
                 with Session() as db:
                     matches = [c for c in lookup(db, draft["name"]) if c["exact"]]

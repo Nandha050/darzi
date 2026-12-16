@@ -16,6 +16,7 @@ from .database import (
     Garment,
     Measurement,
     Order,
+    OrderTranscript,
     Payment,
     Session,
     now,
@@ -77,6 +78,7 @@ class Change(Input):
         "pending"
     )
     notes: str = ""
+    transcript: str = ""
     garments: list[Item] = []
 
 
@@ -106,6 +108,8 @@ def record(o):
         active=active,
         overdue=active and o.delivery < today().isoformat(),
         notes=o.notes,
+        transcript=o.source.transcript if o.source else "",
+        order_language=o.language,
         version=o.version,
         garments=[
             dict(
@@ -219,6 +223,8 @@ def apply(db, x, token):
     if x.action == "create":
         require(not x.order_id, "Cannot overwrite an order")
         o = Order(customer=c, language=x.language)
+        if x.transcript:
+            o.source = OrderTranscript(transcript=x.transcript)
         db.add(o)
         before = None
     else:

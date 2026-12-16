@@ -10,8 +10,9 @@ import httpx
 from pydantic import BaseModel, Field
 
 from .book import Change, Session, lookup, norm, report, today
-from .commands import FIELDS, Commands, clean, delivery
+from .commands import FIELDS, KINDS, Commands, clean, delivery
 from .database import voice_setting
+from .dictation import romanize
 
 
 class Size(BaseModel):
@@ -65,7 +66,7 @@ def language(text, default):
     if re.search("[ऀ-ॿ]", text):
         return "hi"
     if re.search(
-        r"\b(entha|enthaindi|ivvali|ichadu|cheppu|cheppandi|repu|kavali|undali|ki entha|eppudu|chupinchu|icharu|chesadu)\b",
+        r"\b(ivvu|ivvandi|ivvu ra|ivvalandi|entha|enthaindi|ivvali|ichadu|cheppu|cheppandi|repu|kavali|undali|ki entha|eppudu|chupinchu|icharu|chesadu)\b",
         text,
         re.I,
     ):
@@ -103,6 +104,13 @@ def script_key(text):
     )
 
 
+def name_key(value):
+    # Compare across scripts for reads only. Never change stored spelling.
+    value = romanize(romanize(norm(value), "tenglish"), "hinglish")
+    value = re.sub(r"ayi?\b", "ai", value)
+    return re.sub(r"([aeiou])\1+", r"\1", value)
+
+
 def direct_question(text, lang, cid):
     """Answer unambiguous read-only questions immediately, even during model startup."""
     s = clean(text)
@@ -119,7 +127,7 @@ def direct_question(text, lang, cid):
                 ),
                 ("phone", "phone|mobile|ఫోన్|నంబర్|मोबाइल|फ़ोन"),
                 ("address", "address|చిరునామా|पता"),
-                ("measurements", "measurement|కొలత|నాపు|नाप|naap"),
+                ("measurements", "mea?su?re?ments?|mesurments?|measure ments?|sizes?\\b|మెజ[రర్]|మెష[రర్]|కొలత|kolatal|నాపు|नाप|मेज़?र|naap"),
                 (
                     "delivery",
                     "delivery|deliveries|ready|due|eppudu|kab|ఎప్పుడు|డెలివరీ|कब|डिलीवरी",
@@ -165,6 +173,15 @@ def direct_question(text, lang, cid):
         if v
         and re.search(r"(?<!\w)" + re.escape(script_key(v)) + r"(?!\w)", script_key(s))
     }
+    if not names and question == "measurements":
+        spoken = name_key(s)
+        names = {
+            v for c in people
+            for v in [c["name"], c["name"].split()[0], *c["aliases"]]
+            if v and re.search(r"(?<![a-z])" + re.escape(name_key(v)) + r"(?![a-z])", spoken)
+        }
+        if not names and re.search(r"ivvu|ivvandi|cheppu|ఇవ్వు|చెప్పు|बताओ|batao|dikhao|show", s):
+            return Intent(language=lang, action="clarify")
     if names:
         longest = max(names, key=len)
         if any(norm(v) not in norm(longest) for v in names):
@@ -300,15 +317,16 @@ class Tailor(Commands):
     async def respond(self, text):
         self.current = None
         self.lang = self.locked_language or language(text, self.lang)
-        if voice_setting("DARZI_MODEL") == "off":
-            return self.handle(text)
         query = direct_question(text, self.lang, self.cid)
         if query and (
-            not self.unfinished
+            query.question == "measurements" or query.action == "clarify"
+            or not self.unfinished
             or "?" in text
             or re.match("who|show|what|how|when", text, re.I)
         ):
             return self.execute(query, text)
+        if voice_setting("DARZI_MODEL") == "off":
+            return self.handle(text)
         s = clean(text)
         payment = re.search(
             r"(?:paid|gave|received|payment of)(?: me)?(?: another| an extra)?\s*[₹ ]*(\d+(?:\.\d+)?)",
@@ -347,7 +365,7 @@ class Tailor(Commands):
                 if named:
                     task.name = named[1]
         self.lang = self.locked_language or language(
-            text, self.lang if len(text.split()) < 3 else task.language
+            text, self.lang
         )
         if (
             not self.unfinished
@@ -528,6 +546,22 @@ class Tailor(Commands):
             )
         if not t.delivery:
             t.delivery = delivery(s) or ""
+        # Prefer words actually present in the dictation over translated labels.
+        for garment in t.garments:
+            pattern = KINDS.get(garment.kind)
+            if pattern and (not garment.original or garment.original not in self.unfinished):
+                found = re.search(r"(?<![a-z])(?:" + pattern + r")(?![a-z])", self.unfinished, re.I)
+                garment.original = found[0] if found else ""
+        for key in ("name", "address"):
+            value = getattr(t, key)
+            if value and norm(value) not in s:
+                words = self.unfinished.split()
+                width = len(value.split())
+                for i in range(len(words) - width + 1):
+                    phrase = " ".join(words[i:i+width]).strip(" ,.:;!?।")
+                    if name_key(phrase) == name_key(value):
+                        setattr(t, key, phrase)
+                        break
         items = [piece(g) for g in t.garments]
         draft = dict(
             action="create",
@@ -539,6 +573,7 @@ class Tailor(Commands):
             amount=t.amount or "0",
             garments=items,
             notes=t.notes,
+            transcript=self.unfinished,
             language=self.lang,
         )
         if len(exact) == 1 and not re.search(

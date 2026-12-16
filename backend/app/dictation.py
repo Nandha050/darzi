@@ -37,7 +37,7 @@ def romanize(text, speech):
 
 def usable(text, speech):
     """Reject looping output and unrelated scripts before order interpretation."""
-    allowed = {"auto": "en te hi", "te": "en te", "hi": "en hi"}.get(speech, "en")
+    allowed = {"auto": "en te hi", "te": "en te", "hi": "en hi", "tenglish": "en te", "hinglish": "en hi"}.get(speech, "en")
     words = text.casefold().split()
     for c in text:
         if c.isalpha():
